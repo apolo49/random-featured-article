@@ -1,14 +1,14 @@
 {
-  "name": "@quartz-community/plugin-template",
+  "name": "@apolo49/random-featured-article",
   "version": "0.1.0",
-  "description": "Template repository for Quartz community plugins.",
+  "description": "Adds a random featured article to your Quartz site index page.",
   "type": "module",
   "license": "MIT",
   "author": "Quartz Community",
-  "homepage": "https://quartz.jzhao.xyz",
+  "homepage": "https://apolo49.github.io/before-the-start-dnd-campaign-notes/",
   "repository": {
     "type": "git",
-    "url": "https://github.com/quartz-community/plugin-template"
+    "url": "https://github.com/apolo49/random-featured-article.git"
   },
   "keywords": [
     "quartz",
@@ -34,10 +34,6 @@
       "types": "./dist/types.d.ts",
       "import": "./dist/types.js"
     },
-    "./components": {
-      "types": "./dist/components/index.d.ts",
-      "import": "./dist/components/index.js"
-    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
@@ -55,13 +51,9 @@
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
-    "preact": "^10.0.0",
     "vfile": "^6.0.3"
   },
   "peerDependenciesMeta": {
-    "preact": {
-      "optional": false
-    },
     "vfile": {
       "optional": true
     }
@@ -81,7 +73,6 @@
     "eslint-config-prettier": "^9.1.0",
     "hast-util-to-jsx-runtime": "^2.3.6",
     "mdast-util-find-and-replace": "^3.0.2",
-    "preact": "^10.28.2",
     "prettier": "^3.6.2",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
@@ -95,30 +86,26 @@
     "vitest": "^2.1.9"
   },
   "quartz": {
-    "name": "plugin-template",
-    "displayName": "Plugin Template",
-    "category": "transformer",
-    "version": "1.0.0",
-    "quartzVersion": ">=5.0.0",
+    "name": "random-featured-article",
+    "displayName": "Random Featured Article",
+    "category": [
+      "transformer"
+    ],
+    "version": "0.1.0",
+    "quartzVersion": ">=5.2.0",
     "dependencies": [],
     "defaultOrder": 50,
     "defaultEnabled": true,
-    "defaultOptions": {},
-    "optionSchema": {
-      "highlightToken": {
-        "type": "enum",
-        "values": [
-          "==",
-          "**",
-          "~~"
-        ]
-      }
+    "defaultOptions": {
+      "divId": "random-featured-article",
+      "frontmatterSummaryKey": "summary"
     },
-    "components": {
-      "ExampleComponent": {
-        "displayName": "Example Component",
-        "defaultPosition": "right",
-        "defaultPriority": 50
+    "optionSchema": {
+      "divId": {
+        "type": "string"
+      },
+      "frontmatterSummaryKey": {
+        "type": "string"
       }
     }
   },

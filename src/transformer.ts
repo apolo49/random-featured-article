@@ -1,124 +1,155 @@
-import type { PluggableList, Plugin } from "unified";
-import type { Root as MdastRoot } from "mdast";
-import type { Root as HastRoot, Element, ElementContent } from "hast";
-import type { VFile } from "vfile";
-import remarkGfm from "remark-gfm";
-import { findAndReplace } from "mdast-util-find-and-replace";
-import { visit } from "unist-util-visit";
-import type { QuartzTransformerPlugin, BuildCtx } from "@quartz-community/types";
-import { HeadingSlugger } from "@quartz-community/utils";
-import type { ExampleTransformerOptions } from "./types";
+import type { FullSlug, QuartzComponentProps } from "@quartz-community/types";
+import { resolveRelative } from "@quartz-community/utils";
+import type { Element, ElementContent, Root, RootContent, Text } from "hast";
+import { getFeaturedArticle, type FeaturedArticle } from "./featured-article";
+import type { RandomFeaturedArticleOptions, RandomFeaturedArticlePluginInstance } from "./types";
 
-const defaultOptions: ExampleTransformerOptions = {
-  highlightToken: "==",
-  headingClass: "example-plugin-heading",
-  enableGfm: true,
-  addHeadingSlugs: true,
+const defaultOptions: Required<RandomFeaturedArticleOptions> = {
+  divId: "random-featured-article",
+  frontmatterSummaryKey: "summary",
 };
 
-const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const css = `
+.random-featured-article {
+  margin: 1.5rem 0;
+  padding: 1rem 1.25rem;
+  border-left: 4px solid var(--secondary, #2b6cb0);
+  border-radius: 4px;
+  background: var(--light, #f6f6f6);
+}
 
-const remarkHighlightToken = (token: string): Plugin<[], MdastRoot> => {
-  const escapedToken = escapeRegExp(token);
-  const pattern = new RegExp(`${escapedToken}([^\n]+?)${escapedToken}`, "g");
-  return () => (tree: MdastRoot, _file: VFile) => {
-    findAndReplace(tree, [
-      [
-        pattern,
-        (_match: string, value: string) => ({
-          type: "strong",
-          children: [{ type: "text", value }],
-        }),
-      ],
-    ]);
-  };
-};
+.random-featured-article__label {
+  margin: 0 0 0.35rem;
+  color: var(--darkgray, #5f6368);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
 
-const rehypeHeadingClass = (className: string): Plugin<[], HastRoot> => {
-  return () => (tree: HastRoot, _file: VFile) => {
-    visit(tree, "element", (node: Element) => {
-      if (!/^h[1-6]$/.test(node.tagName)) {
-        return;
+.random-featured-article__title {
+  margin: 0 0 0.5rem;
+  font-size: 1.35rem;
+  line-height: 1.25;
+}
+
+.random-featured-article__title a {
+  color: var(--dark, #1a1a1a);
+  text-decoration: none;
+}
+
+.random-featured-article__title a:hover,
+.random-featured-article__title a:focus {
+  color: var(--secondary, #2b6cb0);
+  text-decoration: underline;
+}
+
+.random-featured-article__summary {
+  margin: 0;
+  color: var(--darkgray, #5f6368);
+}
+
+.random-featured-article--empty {
+  border-left-color: var(--gray, #8a8a8a);
+}
+`;
+
+const element = (
+  tagName: string,
+  properties: Element["properties"] = {},
+  children: ElementContent[] = [],
+): Element => ({ type: "element", tagName, properties, children });
+
+const text = (value: string): Text => ({ type: "text", value });
+
+const renderFeaturedArticle = (
+  article: FeaturedArticle,
+  currentSlug: FullSlug,
+  divId: string,
+): Element =>
+  element(
+    "div",
+    {
+      id: divId,
+      className: ["random-featured-article"],
+    },
+    [
+      element("p", { className: ["random-featured-article__label"] }, [text("Featured article")]),
+      element("p", { className: ["random-featured-article__title"] }, [
+        element("a", { href: resolveRelative(currentSlug, article.slug as FullSlug) }, [
+          text(article.title),
+        ]),
+      ]),
+      element("p", { className: ["random-featured-article__summary"] }, [text(article.summary)]),
+    ],
+  );
+
+const renderFallback = (divId: string): Element =>
+  element(
+    "div",
+    {
+      id: divId,
+      className: ["random-featured-article", "random-featured-article--empty"],
+    },
+    [
+      element("p", { className: ["random-featured-article__summary"] }, [
+        text(
+          "No featured article is available. Add a summary to at least one article and rebuild.",
+        ),
+      ]),
+    ],
+  );
+
+const replaceDiv = (nodes: RootContent[], divId: string, replacement: Element): boolean => {
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[index];
+    if (!node) continue;
+
+    if (node.type === "element") {
+      const id = node.properties?.id;
+      if (typeof id === "string" && id === divId) {
+        nodes[index] = replacement;
+        return true;
       }
 
-      const existing = node.properties?.className;
-      const classes: string[] = Array.isArray(existing)
-        ? existing.filter((value): value is string => typeof value === "string")
-        : typeof existing === "string"
-          ? [existing]
-          : [];
-      node.properties = {
-        ...node.properties,
-        className: [...classes, className],
-      };
-    });
-  };
-};
-
-/** The text of a node and its descendants (what `hast-util-to-string` gives). */
-const hastText = (node: ElementContent): string =>
-  node.type === "text"
-    ? node.value
-    : node.type === "element"
-      ? node.children.map(hastText).join("")
-      : "";
-
-/**
- * Gives each heading without an `id` one, slugged from its text with the shared `HeadingSlugger`
- * from @quartz-community/utils (the same ids as GitHub and `rehype-slug`).
- */
-const rehypeHeadingIds: Plugin<[], HastRoot> = () => (tree: HastRoot) => {
-  const slugger = new HeadingSlugger();
-  visit(tree, "element", (node: Element) => {
-    if (!/^h[1-6]$/.test(node.tagName) || node.properties?.id) {
-      return;
+      if (replaceDiv(node.children, divId, replacement)) return true;
     }
-    node.properties = { ...node.properties, id: slugger.slug(hastText(node)) };
-  });
+  }
+
+  return false;
 };
 
 /**
- * Example transformer showing remark/rehype usage and resource injection.
+ * Inserts a randomly chosen article (one that has a frontmatter summary) into
+ * the first element whose id matches `divId`. The article is chosen once per
+ * page build, so the index page gets a stable featured article until the next
+ * build, much like Wikipedia's featured article rotation.
  */
-export const ExampleTransformer: QuartzTransformerPlugin<Partial<ExampleTransformerOptions>> = (
-  userOptions?: Partial<ExampleTransformerOptions>,
-) => {
+export const RandomFeaturedArticle = (
+  userOptions?: Partial<RandomFeaturedArticleOptions>,
+): RandomFeaturedArticlePluginInstance => {
   const options = { ...defaultOptions, ...userOptions };
+  const { divId, frontmatterSummaryKey } = options;
+
   return {
-    name: "ExampleTransformer",
-    textTransform(_ctx: BuildCtx, src: string) {
-      return src.endsWith("\n") ? src : `${src}\n`;
-    },
-    markdownPlugins(): PluggableList {
-      const plugins: PluggableList = [remarkHighlightToken(options.highlightToken)];
-      if (options.enableGfm) {
-        plugins.unshift(remarkGfm);
-      }
-      return plugins;
-    },
-    htmlPlugins(): PluggableList {
-      const plugins: PluggableList = [rehypeHeadingClass(options.headingClass)];
-      if (options.addHeadingSlugs) {
-        plugins.unshift(rehypeHeadingIds);
-      }
-      return plugins;
-    },
+    name: "RandomFeaturedArticle",
+    renderTransforms: () => ({
+      after: [
+        (root: Root, slug: FullSlug, componentData: QuartzComponentProps) => {
+          if (!divId) return;
+
+          const article = getFeaturedArticle(componentData.allFiles, frontmatterSummaryKey, slug);
+          const replacement = article
+            ? renderFeaturedArticle(article, slug, divId)
+            : renderFallback(divId);
+
+          replaceDiv(root.children, divId, replacement);
+        },
+      ],
+    }),
     externalResources() {
       return {
-        css: [
-          {
-            content: `.${options.headingClass} { letter-spacing: 0.02em; }`,
-            inline: true,
-          },
-        ],
-        js: [
-          {
-            contentType: "inline",
-            loadTime: "afterDOMReady",
-            script: "document.documentElement.dataset.exampleTransformer = 'true'",
-          },
-        ],
-        additionalHead: [],
+        css: [{ content: css, inline: true }],
       };
     },
   };

@@ -79,10 +79,6 @@ const inlineScriptPlugin: Plugin = {
  * across all plugins and the Quartz host. Everything else gets bundled.
  */
 const SINGLETON_EXTERNALS = [
-  "preact",
-  "preact/hooks",
-  "preact/jsx-runtime",
-  "preact/compat",
   "@jackyzha0/quartz",
   "@jackyzha0/quartz/*",
   "vfile",
@@ -94,7 +90,6 @@ export default defineConfig({
   entry: {
     index: "src/index.ts",
     types: "src/types.ts",
-    "components/index": "src/components/index.ts",
   },
   format: ["esm"],
   dts: true,
@@ -112,8 +107,6 @@ export default defineConfig({
     js: 'import { createRequire } from "module"; const require = createRequire(import.meta.url);',
   },
   esbuildOptions(options) {
-    options.jsx = "automatic";
-    options.jsxImportSource = "preact";
     options.external = SINGLETON_EXTERNALS;
   },
   esbuildPlugins: [inlineScriptPlugin],

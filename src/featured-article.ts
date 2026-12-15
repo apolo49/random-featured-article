@@ -1,0 +1,97 @@
+import type { QuartzPluginData } from "@quartz-community/types";
+
+export interface FeaturedArticle {
+  slug: string;
+  title: string;
+  summary: string;
+}
+
+export interface FeaturedArticleOptions {
+  frontmatterSummaryKey: string;
+}
+
+const EXCLUDED_SLUG_PREFIXES = ["tags/", "tag/", "folders/", "folder/"];
+const EXCLUDED_SLUGS = new Set(["404", "tags", "tag", "folders", "folder"]);
+
+const normalizeSlug = (slug: unknown): string =>
+  typeof slug === "string" ? slug.replace(/^\/+/, "").replace(/\/+$/, "") : "";
+
+const getFrontmatter = (file: QuartzPluginData): Record<string, unknown> => {
+  const frontmatter = file.frontmatter;
+  return frontmatter && typeof frontmatter === "object"
+    ? (frontmatter as Record<string, unknown>)
+    : {};
+};
+
+const getNonEmptyString = (value: unknown): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.replace(/\s+/g, " ").trim();
+  return normalized.length > 0 ? normalized : undefined;
+};
+
+export const getTitle = (file: QuartzPluginData): string => {
+  const title = getNonEmptyString(getFrontmatter(file).title);
+  if (title) return title;
+
+  const slug = normalizeSlug(file.slug);
+  return slug.split("/").filter(Boolean).pop() ?? "Untitled";
+};
+
+export const getSummary = (file: QuartzPluginData, summaryKey: string): string | undefined => {
+  if (!summaryKey) return undefined;
+  return getNonEmptyString(getFrontmatter(file)[summaryKey]);
+};
+
+/**
+ * Quartz content pages have slugs; tag and folder indexes are virtual pages and
+ * should not be featured as articles. Assets never reach this function because
+ * they are not part of the published markdown content.
+ */
+export const isContentPage = (file: QuartzPluginData): boolean => {
+  const slug = normalizeSlug(file.slug);
+  if (!slug) return false;
+  if (EXCLUDED_SLUGS.has(slug)) return false;
+  return !EXCLUDED_SLUG_PREFIXES.some((prefix) => slug.startsWith(prefix));
+};
+
+export const getFeaturedArticleCandidates = (
+  files: readonly QuartzPluginData[],
+  summaryKey: string,
+  currentSlug?: string,
+): FeaturedArticle[] => {
+  const current = normalizeSlug(currentSlug);
+
+  return files
+    .filter((file) => isContentPage(file))
+    .filter((file) => !current || normalizeSlug(file.slug) !== current)
+    .map((file) => {
+      const summary = getSummary(file, summaryKey);
+      if (!summary) return undefined;
+
+      return {
+        slug: normalizeSlug(file.slug),
+        title: getTitle(file),
+        summary,
+      };
+    })
+    .filter((article): article is FeaturedArticle => article !== undefined);
+};
+
+export const pickRandom = <T>(
+  items: readonly T[],
+  random: () => number = Math.random,
+): T | undefined => {
+  if (items.length === 0) return undefined;
+  const index = Math.min(items.length - 1, Math.floor(random() * items.length));
+  return items[index];
+};
+
+export const getFeaturedArticle = (
+  files: readonly QuartzPluginData[],
+  summaryKey: string,
+  currentSlug?: string,
+  random: () => number = Math.random,
+): FeaturedArticle | undefined => {
+  const candidates = getFeaturedArticleCandidates(files, summaryKey, currentSlug);
+  return pickRandom(candidates, random);
+};

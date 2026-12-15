@@ -1,27 +1,27 @@
-export { ExampleTransformer } from "./transformer";
-export { ExampleFilter } from "./filter";
-export { ExampleEmitter } from "./emitter";
-export { default as ExampleComponent } from "./components/ExampleComponent";
-
-export type {
-  ExampleTransformerOptions,
-  ExampleFilterOptions,
-  ExampleEmitterOptions,
-} from "./types";
-
-export type { ExampleComponentOptions } from "./components/ExampleComponent";
+export { RandomFeaturedArticle } from "./transformer";
+export type { RandomFeaturedArticleOptions } from "./types";
+export type { FeaturedArticle } from "./featured-article";
 
 // Re-export shared types from @quartz-community/types
 export type {
+  BuildCtx,
+  ChangeEvent,
+  CSSResource,
+  JSResource,
+  ProcessedContent,
   QuartzComponent,
   QuartzComponentProps,
   QuartzComponentConstructor,
-  StringResource,
-  QuartzTransformerPlugin,
-  QuartzFilterPlugin,
   QuartzEmitterPlugin,
+  QuartzEmitterPluginInstance,
+  QuartzFilterPlugin,
+  QuartzFilterPluginInstance,
   QuartzPageTypePlugin,
   QuartzPageTypePluginInstance,
+  QuartzPluginData,
+  QuartzTransformerPlugin,
+  QuartzTransformerPluginInstance,
+  StaticResources,
   PageMatcher,
   PageGenerator,
   VirtualPage,
