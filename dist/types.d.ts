@@ -14,6 +14,12 @@ interface RandomFeaturedArticleOptions {
     frontmatterSummaryKey: string;
     /** IANA timezone used to determine the current featured-article day. */
     timeZone: string;
+    /** Render only the article text, without the label, title, or card styling. */
+    textOnly: boolean;
+    /** Append a link to the full article after the text/summary. */
+    showFullArticleLink: boolean;
+    /** Text for the full-article link. */
+    fullArticleText: string;
 }
 
 interface RandomFeaturedArticlePluginInstance extends QuartzTransformerPluginInstance {

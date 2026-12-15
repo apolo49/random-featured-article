@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { QuartzPluginData } from "@quartz-community/types";
-import type { Element, Root } from "hast";
+import type { Element, ElementContent, Root } from "hast";
 import { RandomFeaturedArticle } from "../src/transformer";
 import { getFeaturedArticleCandidates, pickRandom } from "../src/featured-article";
 import { getDateKey, pickDailyArticle } from "../src/date";
@@ -27,8 +27,28 @@ const rootWithDiv = (id: string): Root => ({
   ],
 });
 
+const linksIn = (node: Element): Element[] => {
+  const links: Element[] = [];
+  const visit = (children: ElementContent[]): void => {
+    for (const child of children) {
+      if (child.type !== "element") continue;
+      if (child.tagName === "a") links.push(child);
+      visit(child.children);
+    }
+  };
+  visit(node.children);
+  return links;
+};
+
 const runTransform = (
-  options: { divId: string; frontmatterSummaryKey: string; timeZone?: string },
+  options: {
+    divId: string;
+    frontmatterSummaryKey: string;
+    timeZone?: string;
+    textOnly?: boolean;
+    showFullArticleLink?: boolean;
+    fullArticleText?: string;
+  },
   root: Root,
   slug: string,
   allFiles: QuartzPluginData[],
@@ -82,6 +102,39 @@ describe("RandomFeaturedArticle", () => {
     expect(["./notes/alpha", "./notes/beta"]).toContain(href);
     if (href === "./notes/alpha") expect(rendered).toContain("First summary");
     else expect(rendered).toContain("Second summary");
+  });
+
+  it("can render only the article text with a full article link", () => {
+    const root = rootWithDiv("random-featured-article");
+    const files = [
+      file("notes/alpha", { title: "Alpha", summary: "First summary" }),
+      file("notes/beta", { title: "Beta" }),
+    ];
+
+    runTransform(
+      {
+        divId: "random-featured-article",
+        frontmatterSummaryKey: "summary",
+        textOnly: true,
+        showFullArticleLink: true,
+        fullArticleText: "(Full article...)",
+      },
+      root,
+      "index",
+      files,
+    );
+
+    const article = root.children[1] as Element;
+    expect(article.properties.className).toContain("random-featured-article--text-only");
+    const rendered = textContent(article);
+    expect(rendered).toContain("First summary");
+    expect(rendered).not.toContain("Featured article");
+    expect(rendered).not.toContain("Alpha");
+
+    const links = linksIn(article);
+    expect(links).toHaveLength(1);
+    expect(links[0]!.properties.href).toBe("./notes/alpha");
+    expect(textContent(links[0]!)).toBe("(Full article...)");
   });
 
   it("uses the Europe/London date and stays stable until the next day", () => {

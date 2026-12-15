@@ -101,7 +101,10 @@
     "defaultOptions": {
       "divId": "random-featured-article",
       "frontmatterSummaryKey": "summary",
-      "timeZone": "Europe/London"
+      "timeZone": "Europe/London",
+      "textOnly": false,
+      "showFullArticleLink": false,
+      "fullArticleText": "(Full article...)"
     },
     "optionSchema": {
       "divId": {
@@ -111,6 +114,15 @@
         "type": "string"
       },
       "timeZone": {
+        "type": "string"
+      },
+      "textOnly": {
+        "type": "boolean"
+      },
+      "showFullArticleLink": {
+        "type": "boolean"
+      },
+      "fullArticleText": {
         "type": "string"
       }
     }

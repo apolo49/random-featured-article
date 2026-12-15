@@ -35,6 +35,15 @@ avoids repeating the previous day's article when there is more than one candidat
 the day boundary follows GMT (winter) and BST (summer) without a timezone library. The
 `timeZone` option can override the IANA zone.
 
+## Display Options
+
+The default render is a card containing a "Featured article" label, a linked title, and the
+summary. `textOnly: true` renders only the summary text (plus optional link) inside a plain
+paragraph, with no label, title, or card styling. `showFullArticleLink: true` appends a link
+to the chosen article after the text/summary; `fullArticleText` customizes its label. The
+text-only variant adds the `random-featured-article--text-only` class and a matching CSS
+override so the block inherits the surrounding page typography.
+
 ## Build System
 
 The plugin uses `tsup` for bundling and declaration output.

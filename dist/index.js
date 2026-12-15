@@ -5300,7 +5300,10 @@ var supportsRenderTransforms = (ctx) => isAtLeast(detectQuartzVersion(ctx), 5, 2
 var defaultOptions = {
   divId: "random-featured-article",
   frontmatterSummaryKey: "summary",
-  timeZone: "Europe/London"
+  timeZone: "Europe/London",
+  textOnly: false,
+  showFullArticleLink: false,
+  fullArticleText: "(Full article...)"
 };
 var css = `
 .random-featured-article {
@@ -5345,25 +5348,59 @@ var css = `
 .random-featured-article--empty {
   border-left-color: var(--gray, #8a8a8a);
 }
+
+.random-featured-article--text-only {
+  margin: 1.5rem 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.random-featured-article__text {
+  margin: 0;
+  color: var(--dark, #1a1a1a);
+}
+
+.random-featured-article__text a,
+.random-featured-article__summary a {
+  color: var(--secondary, #2b6cb0);
+  text-decoration: underline;
+}
 `;
 var element = (tagName, properties = {}, children = []) => ({ type: "element", tagName, properties, children });
 var text = (value) => ({ type: "text", value });
-var renderFeaturedArticle = (article, currentSlug, divId) => element(
-  "div",
-  {
-    id: divId,
-    className: ["random-featured-article"]
-  },
-  [
-    element("p", { className: ["random-featured-article__label"] }, [text("Featured article")]),
-    element("p", { className: ["random-featured-article__title"] }, [
-      element("a", { href: resolveRelative(currentSlug, article.slug) }, [
-        text(article.title)
-      ])
-    ]),
-    element("p", { className: ["random-featured-article__summary"] }, [text(article.summary)])
-  ]
-);
+var renderFeaturedArticle = (article, currentSlug, divId, options2) => {
+  const href = resolveRelative(currentSlug, article.slug);
+  const textChildren = [text(article.summary)];
+  if (options2.showFullArticleLink) {
+    textChildren.push(text(" "), element("a", { href }, [text(options2.fullArticleText)]));
+  }
+  if (options2.textOnly) {
+    return element(
+      "div",
+      {
+        id: divId,
+        className: ["random-featured-article", "random-featured-article--text-only"]
+      },
+      [element("p", { className: ["random-featured-article__text"] }, textChildren)]
+    );
+  }
+  return element(
+    "div",
+    {
+      id: divId,
+      className: ["random-featured-article"]
+    },
+    [
+      element("p", { className: ["random-featured-article__label"] }, [text("Featured article")]),
+      element("p", { className: ["random-featured-article__title"] }, [
+        element("a", { href }, [text(article.title)])
+      ]),
+      element("p", { className: ["random-featured-article__summary"] }, textChildren)
+    ]
+  );
+};
 var renderFallback = (divId) => element(
   "div",
   {
@@ -5397,27 +5434,32 @@ var pickForDate = (files, summaryKey, currentSlug, timeZone) => {
   const candidates = getFeaturedArticleCandidates(files, summaryKey, currentSlug);
   return pickDailyArticle(candidates, getDateKey(timeZone));
 };
-var createDiskHtmlPlugin = (ctx, divId, summaryKey, timeZone) => {
+var createDiskHtmlPlugin = (ctx, divId, summaryKey, timeZone, renderOptions) => {
   const articles = getDiskArticles(ctx);
   return [
     () => (tree, file) => {
       const currentSlug = file.data.slug ?? "";
       const article = pickForDate(articles, summaryKey, currentSlug, timeZone);
-      const replacement = article ? renderFeaturedArticle(article, currentSlug, divId) : renderFallback(divId);
+      const replacement = article ? renderFeaturedArticle(article, currentSlug, divId, renderOptions) : renderFallback(divId);
       replaceDiv(tree.children, divId, replacement);
     }
   ];
 };
 var RandomFeaturedArticle = (userOptions) => {
   const options2 = { ...defaultOptions, ...userOptions };
-  const { divId, frontmatterSummaryKey, timeZone } = options2;
+  const { divId, frontmatterSummaryKey, timeZone, textOnly, showFullArticleLink, fullArticleText } = options2;
+  const renderOptions = {
+    textOnly,
+    showFullArticleLink,
+    fullArticleText
+  };
   return {
     name: "RandomFeaturedArticle",
     markdownPlugins: () => [],
     // Quartz 5.0 has no renderTransforms; use a rehype plugin that reads the
     // markdown corpus from disk. Quartz 5.2+ has renderTransforms and passes
     // fully parsed files, so use that path when the version check says so.
-    htmlPlugins: (ctx) => supportsRenderTransforms(ctx) ? [] : createDiskHtmlPlugin(ctx, divId, frontmatterSummaryKey, timeZone),
+    htmlPlugins: (ctx) => supportsRenderTransforms(ctx) ? [] : createDiskHtmlPlugin(ctx, divId, frontmatterSummaryKey, timeZone, renderOptions),
     renderTransforms: (ctx) => {
       if (ctx?.argv && !supportsRenderTransforms(ctx)) return {};
       return {
@@ -5430,7 +5472,7 @@ var RandomFeaturedArticle = (userOptions) => {
               slug,
               timeZone
             );
-            const replacement = article ? renderFeaturedArticle(article, slug, divId) : renderFallback(divId);
+            const replacement = article ? renderFeaturedArticle(article, slug, divId, renderOptions) : renderFallback(divId);
             replaceDiv(root.children, divId, replacement);
           }
         ]

@@ -75,6 +75,29 @@ plugins:
 | `divId`                 | `random-featured-article` | ID of the div that receives the featured article.   |
 | `frontmatterSummaryKey` | `summary`                 | Frontmatter key containing the article summary.     |
 | `timeZone`              | `Europe/London`           | IANA timezone used to determine the featured day.   |
+| `textOnly`              | `false`                   | Render only the article text, without label/title/card. | 
+| `showFullArticleLink`    | `false`                   | Append a link to the full article after the text.   |
+| `fullArticleText`        | `(Full article...)`       | Text for the full-article link.                     |
+
+### Text-only mode
+
+By default the plugin renders a card with a label, linked title, and summary. Set `textOnly: true`
+to render only the article text, with no label, title, or card styling. Add
+`showFullArticleLink: true` and customize `fullArticleText` for a Wikipedia-style excerpt and
+"(Full article...)" link:
+
+```yaml
+plugins:
+  - source: github:apolo49/random-featured-article
+    enabled: true
+    order: 60
+    options:
+      divId: featured-article
+      frontmatterSummaryKey: summary
+      textOnly: true
+      showFullArticleLink: true
+      fullArticleText: "(Full article...)"
+```
 
 ## Frontmatter
 
@@ -101,6 +124,8 @@ escaped rather than interpreted as HTML.
   day's article when there is more than one candidate.
 - `timeZone` defaults to `Europe/London`, so the day boundary follows GMT in winter and
   BST in summer. Set another IANA timezone if the site is not UK-based.
+- With `textOnly: true`, the div contains only the article text (and optional full-article
+  link); the label, title, and card styling are omitted.
 - The current page is never featured as its own featured article.
 - Tag pages, folder index pages, and the 404 page are excluded.
 - Pages without a string summary (missing, empty, or non-string) are not candidates.

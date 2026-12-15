@@ -2,10 +2,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BuildCtx } from "@quartz-community/types";
-import type { Element, Root } from "hast";
+import type { Element, ElementContent, Root } from "hast";
 import type { VFile } from "vfile";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RandomFeaturedArticle } from "../src/transformer";
+import type { RandomFeaturedArticleOptions } from "../src/types";
 import { detectQuartzVersion, supportsRenderTransforms } from "../src/version";
 import { textContent } from "./helpers";
 
@@ -63,10 +64,29 @@ const rootWithDiv = (id: string): Root => ({
   ],
 });
 
-const runHtmlPlugin = (root: Root, ctx: BuildCtx, slug = "index"): void => {
+const linksIn = (node: Element): Element[] => {
+  const links: Element[] = [];
+  const visit = (children: ElementContent[]): void => {
+    for (const child of children) {
+      if (child.type !== "element") continue;
+      if (child.tagName === "a") links.push(child);
+      visit(child.children);
+    }
+  };
+  visit(node.children);
+  return links;
+};
+
+const runHtmlPlugin = (
+  root: Root,
+  ctx: BuildCtx,
+  slug = "index",
+  options: Partial<RandomFeaturedArticleOptions> = {},
+): void => {
   const plugin = RandomFeaturedArticle({
     divId: "random-featured-article",
     frontmatterSummaryKey: "summary",
+    ...options,
   });
   const plugins = plugin.htmlPlugins?.(ctx) ?? [];
   expect(plugins).toHaveLength(1);
@@ -91,6 +111,29 @@ describe("RandomFeaturedArticle on Quartz 5.0", () => {
     const article = tree.children[1] as Element;
     expect(article.properties.id).toBe("random-featured-article");
     expect(textContent(article)).toMatch(/(Alpha[\s\S]*First summary)|(Beta[\s\S]*Second summary)/);
+  });
+
+  it("can render only the article text in the 5.0 disk path", () => {
+    const root = makeSite("5.0.0");
+    writeFileSync(join(root, "content", "notes", "beta.md"), "---\ntitle: Beta\n---\n# Beta\n");
+    const ctx = makeCtx(root);
+    const tree = rootWithDiv("random-featured-article");
+    runHtmlPlugin(tree, ctx, "index", {
+      textOnly: true,
+      showFullArticleLink: true,
+      fullArticleText: "(Full article...)",
+    });
+
+    const article = tree.children[1] as Element;
+    expect(article.properties.className).toContain("random-featured-article--text-only");
+    const rendered = textContent(article);
+    expect(rendered).toContain("First summary");
+    expect(rendered).not.toContain("Featured article");
+    expect(rendered).not.toContain("Alpha");
+
+    const links = linksIn(article);
+    expect(links).toHaveLength(1);
+    expect(links[0]!.properties.href).toBe("./notes/alpha");
   });
 
   it("falls back when no article has a summary", () => {

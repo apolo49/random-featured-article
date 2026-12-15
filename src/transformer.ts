@@ -21,6 +21,9 @@ const defaultOptions: Required<RandomFeaturedArticleOptions> = {
   divId: "random-featured-article",
   frontmatterSummaryKey: "summary",
   timeZone: "Europe/London",
+  textOnly: false,
+  showFullArticleLink: false,
+  fullArticleText: "(Full article...)",
 };
 
 const css = `
@@ -66,6 +69,25 @@ const css = `
 .random-featured-article--empty {
   border-left-color: var(--gray, #8a8a8a);
 }
+
+.random-featured-article--text-only {
+  margin: 1.5rem 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.random-featured-article__text {
+  margin: 0;
+  color: var(--dark, #1a1a1a);
+}
+
+.random-featured-article__text a,
+.random-featured-article__summary a {
+  color: var(--secondary, #2b6cb0);
+  text-decoration: underline;
+}
 `;
 
 const element = (
@@ -76,12 +98,37 @@ const element = (
 
 const text = (value: string): Text => ({ type: "text", value });
 
+interface RenderOptions {
+  textOnly: boolean;
+  showFullArticleLink: boolean;
+  fullArticleText: string;
+}
+
 const renderFeaturedArticle = (
   article: FeaturedArticle,
   currentSlug: FullSlug,
   divId: string,
-): Element =>
-  element(
+  options: RenderOptions,
+): Element => {
+  const href = resolveRelative(currentSlug, article.slug as FullSlug);
+  const textChildren: ElementContent[] = [text(article.summary)];
+
+  if (options.showFullArticleLink) {
+    textChildren.push(text(" "), element("a", { href }, [text(options.fullArticleText)]));
+  }
+
+  if (options.textOnly) {
+    return element(
+      "div",
+      {
+        id: divId,
+        className: ["random-featured-article", "random-featured-article--text-only"],
+      },
+      [element("p", { className: ["random-featured-article__text"] }, textChildren)],
+    );
+  }
+
+  return element(
     "div",
     {
       id: divId,
@@ -90,13 +137,12 @@ const renderFeaturedArticle = (
     [
       element("p", { className: ["random-featured-article__label"] }, [text("Featured article")]),
       element("p", { className: ["random-featured-article__title"] }, [
-        element("a", { href: resolveRelative(currentSlug, article.slug as FullSlug) }, [
-          text(article.title),
-        ]),
+        element("a", { href }, [text(article.title)]),
       ]),
-      element("p", { className: ["random-featured-article__summary"] }, [text(article.summary)]),
+      element("p", { className: ["random-featured-article__summary"] }, textChildren),
     ],
   );
+};
 
 const renderFallback = (divId: string): Element =>
   element(
@@ -148,6 +194,7 @@ const createDiskHtmlPlugin = (
   divId: string,
   summaryKey: string,
   timeZone: string,
+  renderOptions: RenderOptions,
 ): PluggableList => {
   const articles = getDiskArticles(ctx);
   return [
@@ -155,7 +202,7 @@ const createDiskHtmlPlugin = (
       const currentSlug = (file.data.slug ?? "") as FullSlug;
       const article = pickForDate(articles, summaryKey, currentSlug, timeZone);
       const replacement = article
-        ? renderFeaturedArticle(article, currentSlug, divId)
+        ? renderFeaturedArticle(article, currentSlug, divId, renderOptions)
         : renderFallback(divId);
 
       replaceDiv(tree.children, divId, replacement);
@@ -173,7 +220,13 @@ export const RandomFeaturedArticle = (
   userOptions?: Partial<RandomFeaturedArticleOptions>,
 ): RandomFeaturedArticlePluginInstance => {
   const options = { ...defaultOptions, ...userOptions };
-  const { divId, frontmatterSummaryKey, timeZone } = options;
+  const { divId, frontmatterSummaryKey, timeZone, textOnly, showFullArticleLink, fullArticleText } =
+    options;
+  const renderOptions: RenderOptions = {
+    textOnly,
+    showFullArticleLink,
+    fullArticleText,
+  };
 
   return {
     name: "RandomFeaturedArticle",
@@ -184,7 +237,7 @@ export const RandomFeaturedArticle = (
     htmlPlugins: (ctx: BuildCtx) =>
       supportsRenderTransforms(ctx)
         ? []
-        : createDiskHtmlPlugin(ctx, divId, frontmatterSummaryKey, timeZone),
+        : createDiskHtmlPlugin(ctx, divId, frontmatterSummaryKey, timeZone, renderOptions),
     renderTransforms: (ctx?: BuildCtx) => {
       if (ctx?.argv && !supportsRenderTransforms(ctx)) return {};
 
@@ -200,7 +253,7 @@ export const RandomFeaturedArticle = (
               timeZone,
             );
             const replacement = article
-              ? renderFeaturedArticle(article, slug, divId)
+              ? renderFeaturedArticle(article, slug, divId, renderOptions)
               : renderFallback(divId);
 
             replaceDiv(root.children, divId, replacement);
