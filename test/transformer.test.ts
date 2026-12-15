@@ -137,6 +137,30 @@ describe("RandomFeaturedArticle", () => {
     expect(textContent(links[0]!)).toBe("(Full article...)");
   });
 
+  it("renders only the text when textOnly is enabled without a full article link", () => {
+    const root = rootWithDiv("random-featured-article");
+    const files = [
+      file("notes/alpha", { title: "Alpha", summary: "First summary" }),
+      file("notes/beta", { title: "Beta" }),
+    ];
+
+    runTransform(
+      {
+        divId: "random-featured-article",
+        frontmatterSummaryKey: "summary",
+        textOnly: true,
+      },
+      root,
+      "index",
+      files,
+    );
+
+    const article = root.children[1] as Element;
+    expect(article.properties.className).toContain("random-featured-article--text-only");
+    expect(textContent(article)).toContain("First summary");
+    expect(linksIn(article)).toHaveLength(0);
+  });
+
   it("uses the Europe/London date and stays stable until the next day", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-30T23:30:00Z"));
