@@ -1,14 +1,9 @@
-import type {
-  BuildCtx,
-  FullSlug,
-  QuartzComponentProps,
-  QuartzPluginData,
-} from "@quartz-community/types";
+import type { BuildCtx, FullSlug, QuartzComponentProps } from "@quartz-community/types";
 import { resolveRelative } from "@quartz-community/utils";
 import type { Element, ElementContent, Root, RootContent, Text } from "hast";
 import type { PluggableList } from "unified";
 import type { VFile } from "vfile";
-import { getDateKey, pickDailyArticle } from "./date";
+import { createClientScript, type ClientData } from "./client";
 import {
   getDiskArticles,
   getFeaturedArticleCandidates,
@@ -88,6 +83,11 @@ const css = `
   color: var(--secondary, #2b6cb0);
   text-decoration: underline;
 }
+
+.random-featured-article__loading {
+  margin: 0;
+  color: var(--darkgray, #5f6368);
+}
 `;
 
 const element = (
@@ -99,66 +99,53 @@ const element = (
 const text = (value: string): Text => ({ type: "text", value });
 
 interface RenderOptions {
+  divId: string;
+  timeZone: string;
+  frontmatterSummaryKey: string;
   textOnly: boolean;
   showFullArticleLink: boolean;
   fullArticleText: string;
 }
 
-const renderFeaturedArticle = (
-  article: FeaturedArticle,
-  currentSlug: FullSlug,
-  divId: string,
-  options: RenderOptions,
-): Element => {
-  const href = resolveRelative(currentSlug, article.slug as FullSlug);
-  const textChildren: ElementContent[] = [text(article.summary)];
-
-  if (options.showFullArticleLink) {
-    textChildren.push(text(" "), element("a", { href }, [text(options.fullArticleText)]));
-  }
-
-  if (options.textOnly) {
-    return element(
-      "div",
-      {
-        id: divId,
-        className: ["random-featured-article", "random-featured-article--text-only"],
-      },
-      [element("p", { className: ["random-featured-article__text"] }, textChildren)],
-    );
-  }
-
-  return element(
-    "div",
-    {
-      id: divId,
-      className: ["random-featured-article"],
-    },
-    [
-      element("p", { className: ["random-featured-article__label"] }, [text("Featured article")]),
-      element("p", { className: ["random-featured-article__title"] }, [
-        element("a", { href }, [text(article.title)]),
-      ]),
-      element("p", { className: ["random-featured-article__summary"] }, textChildren),
-    ],
-  );
-};
-
-const renderFallback = (divId: string): Element =>
+const renderPlaceholder = (options: RenderOptions): Element =>
   element(
     "div",
     {
-      id: divId,
-      className: ["random-featured-article", "random-featured-article--empty"],
+      id: options.divId,
+      className: [
+        "random-featured-article",
+        ...(options.textOnly ? ["random-featured-article--text-only"] : []),
+      ],
     },
     [
-      element("p", { className: ["random-featured-article__summary"] }, [
-        text(
-          "No featured article is available. Add a summary to at least one article and rebuild.",
-        ),
+      element("p", { className: ["random-featured-article__loading"] }, [
+        text("Loading featured article…"),
+      ]),
+      element("noscript", {}, [
+        element("p", { className: ["random-featured-article__summary"] }, [
+          text("Enable JavaScript to see the featured article."),
+        ]),
       ]),
     ],
   );
+
+const createClientData = (
+  articles: readonly FeaturedArticle[],
+  currentSlug: FullSlug,
+  options: RenderOptions,
+): ClientData => ({
+  divId: options.divId,
+  timeZone: options.timeZone,
+  textOnly: options.textOnly,
+  showFullArticleLink: options.showFullArticleLink,
+  fullArticleText: options.fullArticleText,
+  articles: articles.map((article) => ({
+    slug: article.slug,
+    title: article.title,
+    summary: article.summary,
+    href: resolveRelative(currentSlug, article.slug as FullSlug),
+  })),
+});
 
 const replaceDiv = (nodes: RootContent[], divId: string, replacement: Element): boolean => {
   for (let index = 0; index < nodes.length; index++) {
@@ -179,53 +166,43 @@ const replaceDiv = (nodes: RootContent[], divId: string, replacement: Element): 
   return false;
 };
 
-const pickForDate = (
-  files: readonly QuartzPluginData[],
-  summaryKey: string,
-  currentSlug: string,
-  timeZone: string,
-): FeaturedArticle | undefined => {
-  const candidates = getFeaturedArticleCandidates(files, summaryKey, currentSlug);
-  return pickDailyArticle(candidates, getDateKey(timeZone));
-};
-
-const createDiskHtmlPlugin = (
-  ctx: BuildCtx,
-  divId: string,
-  summaryKey: string,
-  timeZone: string,
-  renderOptions: RenderOptions,
-): PluggableList => {
+const createDiskHtmlPlugin = (ctx: BuildCtx, options: RenderOptions): PluggableList => {
   const articles = getDiskArticles(ctx);
   return [
     () => (tree: Root, file: VFile) => {
       const currentSlug = (file.data.slug ?? "") as FullSlug;
-      const article = pickForDate(articles, summaryKey, currentSlug, timeZone);
-      const replacement = article
-        ? renderFeaturedArticle(article, currentSlug, divId, renderOptions)
-        : renderFallback(divId);
+      const candidates = getFeaturedArticleCandidates(
+        articles,
+        options.frontmatterSummaryKey,
+        currentSlug,
+      );
 
-      replaceDiv(tree.children, divId, replacement);
+      if (!replaceDiv(tree.children, options.divId, renderPlaceholder(options))) return;
+      tree.children.push(
+        element("script", {}, [
+          text(createClientScript(createClientData(candidates, currentSlug, options))),
+        ]),
+      );
     },
   ];
 };
 
 /**
- * Inserts a randomly chosen article (one that has a frontmatter summary) into
- * the first element whose id matches `divId`. The article is chosen once per
- * page build, so the index page gets a stable featured article until the next
- * build, much like Wikipedia's featured article rotation.
+ * Replaces the target div with a loading placeholder and injects a small
+ * client script. The script embeds the candidate list and chooses the article
+ * in the browser on load, so the featured article changes without a rebuild.
  */
 export const RandomFeaturedArticle = (
   userOptions?: Partial<RandomFeaturedArticleOptions>,
 ): RandomFeaturedArticlePluginInstance => {
-  const options = { ...defaultOptions, ...userOptions };
-  const { divId, frontmatterSummaryKey, timeZone, textOnly, showFullArticleLink, fullArticleText } =
-    options;
-  const renderOptions: RenderOptions = {
-    textOnly,
-    showFullArticleLink,
-    fullArticleText,
+  const merged = { ...defaultOptions, ...userOptions };
+  const options: RenderOptions = {
+    divId: merged.divId,
+    timeZone: merged.timeZone,
+    frontmatterSummaryKey: merged.frontmatterSummaryKey,
+    textOnly: merged.textOnly,
+    showFullArticleLink: merged.showFullArticleLink,
+    fullArticleText: merged.fullArticleText,
   };
 
   return {
@@ -235,28 +212,27 @@ export const RandomFeaturedArticle = (
     // markdown corpus from disk. Quartz 5.2+ has renderTransforms and passes
     // fully parsed files, so use that path when the version check says so.
     htmlPlugins: (ctx: BuildCtx) =>
-      supportsRenderTransforms(ctx)
-        ? []
-        : createDiskHtmlPlugin(ctx, divId, frontmatterSummaryKey, timeZone, renderOptions),
+      supportsRenderTransforms(ctx) ? [] : createDiskHtmlPlugin(ctx, options),
     renderTransforms: (ctx?: BuildCtx) => {
       if (ctx?.argv && !supportsRenderTransforms(ctx)) return {};
 
       return {
         after: [
           (root: Root, slug: FullSlug, componentData: QuartzComponentProps) => {
-            if (!divId) return;
+            if (!options.divId) return;
 
-            const article = pickForDate(
+            const candidates = getFeaturedArticleCandidates(
               componentData.allFiles,
-              frontmatterSummaryKey,
+              options.frontmatterSummaryKey,
               slug,
-              timeZone,
             );
-            const replacement = article
-              ? renderFeaturedArticle(article, slug, divId, renderOptions)
-              : renderFallback(divId);
 
-            replaceDiv(root.children, divId, replacement);
+            if (!replaceDiv(root.children, options.divId, renderPlaceholder(options))) return;
+            root.children.push(
+              element("script", {}, [
+                text(createClientScript(createClientData(candidates, slug, options))),
+              ]),
+            );
           },
         ],
       };

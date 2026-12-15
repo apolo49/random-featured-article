@@ -5134,74 +5134,184 @@ VFileMessage.prototype.place = void 0;
 VFileMessage.prototype.ruleId = void 0;
 VFileMessage.prototype.source = void 0;
 
-// src/date.ts
-var hashString = (value) => {
-  let hash = 2166136261;
-  for (let index2 = 0; index2 < value.length; index2++) {
-    hash ^= value.charCodeAt(index2);
-    hash = Math.imul(hash, 16777619);
+// src/client.ts
+var createClientScript = (data) => {
+  const serialized = JSON.stringify(data).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  return `(function () {
+  "use strict";
+
+  var data = ${serialized};
+  var EPOCH = "2020-01-01";
+  var DATE_PATTERN = /^(\\d{4})-(\\d{2})-(\\d{2})$/;
+  var currentDate = null;
+
+  function hashString(value) {
+    var hash = 2166136261;
+    for (var index = 0; index < value.length; index++) {
+      hash ^= value.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
   }
-  return hash >>> 0;
-};
-var mulberry32 = (seed) => {
-  let state = seed >>> 0;
-  return () => {
-    state = state + 1831565813 >>> 0;
-    let value = state;
-    value = Math.imul(value ^ value >>> 15, value | 1);
-    value ^= value + Math.imul(value ^ value >>> 7, value | 61);
-    return ((value ^ value >>> 14) >>> 0) / 4294967296;
-  };
-};
-var createSeededRandom = (seed) => mulberry32(hashString(seed));
-var getDateKey = (timeZone = "Europe/London", now = /* @__PURE__ */ new Date()) => {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  }).formatToParts(now);
-  const value = (type) => parts.find((part) => part.type === type)?.value;
-  const year = value("year");
-  const month = value("month");
-  const day = value("day");
-  if (!year || !month || !day) return now.toISOString().slice(0, 10);
-  return `${year}-${month}-${day}`;
-};
-var shiftDateKey = (dateKey, days) => {
-  const match = dateKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return dateKey;
-  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-};
-var EPOCH = "2020-01-01";
-var DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-var indexCache = /* @__PURE__ */ new Map();
-var naiveIndex = (dateKey, length) => Math.floor(createSeededRandom(`random-featured-article:${dateKey}`)() * length);
-var dailyIndex = (dateKey, length) => {
-  const cacheKey = `${length}:${dateKey}`;
-  const cached = indexCache.get(cacheKey);
-  if (cached !== void 0) return cached;
-  let index2;
-  if (!DATE_PATTERN.test(dateKey) || dateKey < EPOCH) {
-    index2 = naiveIndex(dateKey, length);
-  } else {
-    index2 = naiveIndex(EPOCH, length);
-    let cursor = EPOCH;
+
+  function mulberry32(seed) {
+    var state = seed >>> 0;
+    return function () {
+      state = (state + 0x6d2b79f5) >>> 0;
+      var value = state;
+      value = Math.imul(value ^ (value >>> 15), value | 1);
+      value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+      return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function createSeededRandom(seed) {
+    return mulberry32(hashString(seed));
+  }
+
+  function getDateKey(timeZone) {
+    var parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date());
+
+    function value(type) {
+      for (var index = 0; index < parts.length; index++) {
+        if (parts[index].type === type) return parts[index].value;
+      }
+      return "";
+    }
+
+    var year = value("year");
+    var month = value("month");
+    var day = value("day");
+    if (!year || !month || !day) return new Date().toISOString().slice(0, 10);
+    return year + "-" + month + "-" + day;
+  }
+
+  function shiftDateKey(dateKey, days) {
+    var match = DATE_PATTERN.exec(dateKey);
+    if (!match) return dateKey;
+
+    var date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  }
+
+  function naiveIndex(dateKey, length) {
+    return Math.floor(createSeededRandom("random-featured-article:" + dateKey)() * length);
+  }
+
+  function dailyIndex(dateKey, length) {
+    if (!DATE_PATTERN.test(dateKey) || dateKey < EPOCH) return naiveIndex(dateKey, length);
+
+    var index = naiveIndex(EPOCH, length);
+    var cursor = EPOCH;
+
     while (cursor !== dateKey) {
-      const next = shiftDateKey(cursor, 1);
-      const naive = naiveIndex(next, length);
-      index2 = naive === index2 ? (naive + 1) % length : naive;
+      var next = shiftDateKey(cursor, 1);
+      var naive = naiveIndex(next, length);
+      index = naive === index ? (naive + 1) % length : naive;
       cursor = next;
     }
+
+    return index;
   }
-  indexCache.set(cacheKey, index2);
-  return index2;
-};
-var pickDailyArticle = (articles, dateKey) => {
-  if (articles.length === 0) return void 0;
-  return articles[dailyIndex(dateKey, articles.length)];
+
+  function element(tagName, className) {
+    var node = document.createElement(tagName);
+    if (className) node.className = className;
+    return node;
+  }
+
+  function renderArticle(article) {
+    var container = document.getElementById(data.divId);
+    if (!container) return;
+
+    var wrapper = element("div", "random-featured-article");
+    if (data.textOnly) wrapper.className += " random-featured-article--text-only";
+
+    var text = element(
+      "p",
+      data.textOnly ? "random-featured-article__text" : "random-featured-article__summary",
+    );
+    text.appendChild(document.createTextNode(article.summary));
+
+    if (data.showFullArticleLink) {
+      text.appendChild(document.createTextNode(" "));
+      var fullLink = element("a");
+      fullLink.href = article.href;
+      fullLink.textContent = data.fullArticleText;
+      text.appendChild(fullLink);
+    }
+
+    if (data.textOnly) {
+      wrapper.appendChild(text);
+    } else {
+      var label = element("p", "random-featured-article__label");
+      label.textContent = "Featured article";
+      wrapper.appendChild(label);
+
+      var title = element("p", "random-featured-article__title");
+      var titleLink = element("a");
+      titleLink.href = article.href;
+      titleLink.textContent = article.title;
+      title.appendChild(titleLink);
+      wrapper.appendChild(title);
+
+      wrapper.appendChild(text);
+    }
+
+    container.replaceChildren(wrapper);
+  }
+
+  function renderFallback() {
+    var container = document.getElementById(data.divId);
+    if (!container) return;
+
+    var wrapper = element("div", "random-featured-article random-featured-article--empty");
+    var message = element("p", "random-featured-article__summary");
+    message.textContent =
+      "No featured article is available. Add a summary to at least one article.";
+    wrapper.appendChild(message);
+    container.replaceChildren(wrapper);
+  }
+
+  function pick() {
+    var dateKey = getDateKey(data.timeZone);
+    if (dateKey === currentDate) return;
+
+    currentDate = dateKey;
+
+    if (data.articles.length === 0) {
+      renderFallback();
+      return;
+    }
+
+    var article = data.articles[dailyIndex(dateKey, data.articles.length)];
+    if (article) renderArticle(article);
+    else renderFallback();
+  }
+
+  function init() {
+    currentDate = null;
+    pick();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+
+  window.setInterval(function () {
+    var dateKey = getDateKey(data.timeZone);
+    if (dateKey !== currentDate) pick();
+  }, 60000);
+})();
+`;
 };
 
 // src/featured-article.ts
@@ -5239,6 +5349,7 @@ var getFeaturedArticleCandidates = (files, summaryKey, currentSlug) => {
   return files.filter((file) => isContentPage(file)).filter((file) => !current || normalizeSlug(file.slug) !== current).map((file) => {
     const summary = getSummary(file, summaryKey);
     if (!summary) return void 0;
+    if (getNonEmptyString(getFrontmatter(file)["password"]) !== void 0) return void 0;
     return {
       slug: normalizeSlug(file.slug),
       title: getTitle(file),
@@ -5350,7 +5461,7 @@ var css = `
 }
 
 .random-featured-article--text-only {
-  margin: 1.5rem 0;
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -5367,54 +5478,47 @@ var css = `
   color: var(--secondary, #2b6cb0);
   text-decoration: underline;
 }
+
+.random-featured-article__loading {
+  margin: 0;
+  color: var(--darkgray, #5f6368);
+}
 `;
 var element = (tagName, properties = {}, children = []) => ({ type: "element", tagName, properties, children });
 var text = (value) => ({ type: "text", value });
-var renderFeaturedArticle = (article, currentSlug, divId, options2) => {
-  const href = resolveRelative(currentSlug, article.slug);
-  const textChildren = [text(article.summary)];
-  if (options2.showFullArticleLink) {
-    textChildren.push(text(" "), element("a", { href }, [text(options2.fullArticleText)]));
-  }
-  if (options2.textOnly) {
-    return element(
-      "div",
-      {
-        id: divId,
-        className: ["random-featured-article", "random-featured-article--text-only"]
-      },
-      [element("p", { className: ["random-featured-article__text"] }, textChildren)]
-    );
-  }
-  return element(
-    "div",
-    {
-      id: divId,
-      className: ["random-featured-article"]
-    },
-    [
-      element("p", { className: ["random-featured-article__label"] }, [text("Featured article")]),
-      element("p", { className: ["random-featured-article__title"] }, [
-        element("a", { href }, [text(article.title)])
-      ]),
-      element("p", { className: ["random-featured-article__summary"] }, textChildren)
-    ]
-  );
-};
-var renderFallback = (divId) => element(
+var renderPlaceholder = (options2) => element(
   "div",
   {
-    id: divId,
-    className: ["random-featured-article", "random-featured-article--empty"]
+    id: options2.divId,
+    className: [
+      "random-featured-article",
+      ...options2.textOnly ? ["random-featured-article--text-only"] : []
+    ]
   },
   [
-    element("p", { className: ["random-featured-article__summary"] }, [
-      text(
-        "No featured article is available. Add a summary to at least one article and rebuild."
-      )
+    element("p", { className: ["random-featured-article__loading"] }, [
+      text("Loading featured article\u2026")
+    ]),
+    element("noscript", {}, [
+      element("p", { className: ["random-featured-article__summary"] }, [
+        text("Enable JavaScript to see the featured article.")
+      ])
     ])
   ]
 );
+var createClientData = (articles, currentSlug, options2) => ({
+  divId: options2.divId,
+  timeZone: options2.timeZone,
+  textOnly: options2.textOnly,
+  showFullArticleLink: options2.showFullArticleLink,
+  fullArticleText: options2.fullArticleText,
+  articles: articles.map((article) => ({
+    slug: article.slug,
+    title: article.title,
+    summary: article.summary,
+    href: resolveRelative(currentSlug, article.slug)
+  }))
+});
 var replaceDiv = (nodes, divId, replacement) => {
   for (let index2 = 0; index2 < nodes.length; index2++) {
     const node = nodes[index2];
@@ -5430,28 +5534,34 @@ var replaceDiv = (nodes, divId, replacement) => {
   }
   return false;
 };
-var pickForDate = (files, summaryKey, currentSlug, timeZone) => {
-  const candidates = getFeaturedArticleCandidates(files, summaryKey, currentSlug);
-  return pickDailyArticle(candidates, getDateKey(timeZone));
-};
-var createDiskHtmlPlugin = (ctx, divId, summaryKey, timeZone, renderOptions) => {
+var createDiskHtmlPlugin = (ctx, options2) => {
   const articles = getDiskArticles(ctx);
   return [
     () => (tree, file) => {
       const currentSlug = file.data.slug ?? "";
-      const article = pickForDate(articles, summaryKey, currentSlug, timeZone);
-      const replacement = article ? renderFeaturedArticle(article, currentSlug, divId, renderOptions) : renderFallback(divId);
-      replaceDiv(tree.children, divId, replacement);
+      const candidates = getFeaturedArticleCandidates(
+        articles,
+        options2.frontmatterSummaryKey,
+        currentSlug
+      );
+      if (!replaceDiv(tree.children, options2.divId, renderPlaceholder(options2))) return;
+      tree.children.push(
+        element("script", {}, [
+          text(createClientScript(createClientData(candidates, currentSlug, options2)))
+        ])
+      );
     }
   ];
 };
 var RandomFeaturedArticle = (userOptions) => {
-  const options2 = { ...defaultOptions, ...userOptions };
-  const { divId, frontmatterSummaryKey, timeZone, textOnly, showFullArticleLink, fullArticleText } = options2;
-  const renderOptions = {
-    textOnly,
-    showFullArticleLink,
-    fullArticleText
+  const merged = { ...defaultOptions, ...userOptions };
+  const options2 = {
+    divId: merged.divId,
+    timeZone: merged.timeZone,
+    frontmatterSummaryKey: merged.frontmatterSummaryKey,
+    textOnly: merged.textOnly,
+    showFullArticleLink: merged.showFullArticleLink,
+    fullArticleText: merged.fullArticleText
   };
   return {
     name: "RandomFeaturedArticle",
@@ -5459,21 +5569,24 @@ var RandomFeaturedArticle = (userOptions) => {
     // Quartz 5.0 has no renderTransforms; use a rehype plugin that reads the
     // markdown corpus from disk. Quartz 5.2+ has renderTransforms and passes
     // fully parsed files, so use that path when the version check says so.
-    htmlPlugins: (ctx) => supportsRenderTransforms(ctx) ? [] : createDiskHtmlPlugin(ctx, divId, frontmatterSummaryKey, timeZone, renderOptions),
+    htmlPlugins: (ctx) => supportsRenderTransforms(ctx) ? [] : createDiskHtmlPlugin(ctx, options2),
     renderTransforms: (ctx) => {
       if (ctx?.argv && !supportsRenderTransforms(ctx)) return {};
       return {
         after: [
           (root, slug, componentData) => {
-            if (!divId) return;
-            const article = pickForDate(
+            if (!options2.divId) return;
+            const candidates = getFeaturedArticleCandidates(
               componentData.allFiles,
-              frontmatterSummaryKey,
-              slug,
-              timeZone
+              options2.frontmatterSummaryKey,
+              slug
             );
-            const replacement = article ? renderFeaturedArticle(article, slug, divId, renderOptions) : renderFallback(divId);
-            replaceDiv(root.children, divId, replacement);
+            if (!replaceDiv(root.children, options2.divId, renderPlaceholder(options2))) return;
+            root.children.push(
+              element("script", {}, [
+                text(createClientScript(createClientData(candidates, slug, options2)))
+              ])
+            );
           }
         ]
       };

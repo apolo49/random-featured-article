@@ -67,7 +67,7 @@ export const getFeaturedArticleCandidates = (
     .map((file) => {
       const summary = getSummary(file, summaryKey);
       if (!summary) return undefined;
-      if (getNonEmptyString(getFrontmatter(file)["password"]) == undefined) return undefined;
+      if (getNonEmptyString(getFrontmatter(file)["password"]) !== undefined) return undefined;
 
       return {
         slug: normalizeSlug(file.slug),

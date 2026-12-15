@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BuildCtx } from "@quartz-community/types";
-import type { Element, ElementContent, Root } from "hast";
+import type { Element, Root } from "hast";
 import type { VFile } from "vfile";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RandomFeaturedArticle } from "../src/transformer";
@@ -64,17 +64,14 @@ const rootWithDiv = (id: string): Root => ({
   ],
 });
 
-const linksIn = (node: Element): Element[] => {
-  const links: Element[] = [];
-  const visit = (children: ElementContent[]): void => {
-    for (const child of children) {
-      if (child.type !== "element") continue;
-      if (child.tagName === "a") links.push(child);
-      visit(child.children);
-    }
-  };
-  visit(node.children);
-  return links;
+const getScript = (root: Root): Element | undefined =>
+  root.children.find(
+    (node): node is Element => node.type === "element" && node.tagName === "script",
+  );
+
+const scriptText = (root: Root): string => {
+  const script = getScript(root);
+  return script ? textContent(script) : "";
 };
 
 const runHtmlPlugin = (
@@ -101,19 +98,25 @@ afterEach(() => {
 });
 
 describe("RandomFeaturedArticle on Quartz 5.0", () => {
-  it("fills the div from frontmatter read from disk", () => {
+  it("replaces the div with a placeholder and embeds candidates from disk", () => {
     const root = makeSite("5.0.0");
     const ctx = makeCtx(root);
 
     const tree = rootWithDiv("random-featured-article");
     runHtmlPlugin(tree, ctx);
 
-    const article = tree.children[1] as Element;
-    expect(article.properties.id).toBe("random-featured-article");
-    expect(textContent(article)).toMatch(/(Alpha[\s\S]*First summary)|(Beta[\s\S]*Second summary)/);
+    const placeholder = tree.children[1] as Element;
+    expect(placeholder.properties.id).toBe("random-featured-article");
+    expect(textContent(placeholder)).toContain("Loading featured article");
+    expect(textContent(placeholder)).not.toContain("First summary");
+
+    const source = scriptText(tree);
+    expect(source).toContain("First summary");
+    expect(source).toContain("Second summary");
+    expect(source).toContain('"textOnly":false');
   });
 
-  it("can render only the article text in the 5.0 disk path", () => {
+  it("embeds text-only options in the 5.0 disk path", () => {
     const root = makeSite("5.0.0");
     writeFileSync(join(root, "content", "notes", "beta.md"), "---\ntitle: Beta\n---\n# Beta\n");
     const ctx = makeCtx(root);
@@ -124,19 +127,17 @@ describe("RandomFeaturedArticle on Quartz 5.0", () => {
       fullArticleText: "(Full article...)",
     });
 
-    const article = tree.children[1] as Element;
-    expect(article.properties.className).toContain("random-featured-article--text-only");
-    const rendered = textContent(article);
-    expect(rendered).toContain("First summary");
-    expect(rendered).not.toContain("Featured article");
-    expect(rendered).not.toContain("Alpha");
+    const placeholder = tree.children[1] as Element;
+    expect(placeholder.properties.className).toContain("random-featured-article--text-only");
+    expect(textContent(placeholder)).not.toContain("First summary");
 
-    const links = linksIn(article);
-    expect(links).toHaveLength(1);
-    expect(links[0]!.properties.href).toBe("./notes/alpha");
+    const source = scriptText(tree);
+    expect(source).toContain('"textOnly":true');
+    expect(source).toContain('"showFullArticleLink":true');
+    expect(source).toContain('"(Full article...)"');
   });
 
-  it("falls back when no article has a summary", () => {
+  it("embeds an empty candidate list when no article has a summary", () => {
     const root = makeSite("5.0.0");
     writeFileSync(join(root, "content", "notes", "alpha.md"), "# Alpha\n");
     writeFileSync(join(root, "content", "notes", "beta.md"), "# Beta\n");
@@ -145,7 +146,11 @@ describe("RandomFeaturedArticle on Quartz 5.0", () => {
     const tree = rootWithDiv("random-featured-article");
     runHtmlPlugin(tree, ctx);
 
-    expect(textContent(tree.children[1])).toContain("No featured article");
+    const placeholder = tree.children[1] as Element;
+    expect(placeholder.properties.id).toBe("random-featured-article");
+    expect(textContent(placeholder)).toContain("Loading featured article");
+
+    expect(scriptText(tree)).toContain('"articles":[]');
   });
 
   it("honours a custom div id and summary key", () => {
@@ -166,30 +171,26 @@ describe("RandomFeaturedArticle on Quartz 5.0", () => {
     const tree = rootWithDiv("featured");
     transformer(tree, { data: { slug: "index" } } as VFile);
 
-    expect(tree.children[1]).toMatchObject({ properties: { id: "featured" } });
-    expect(textContent(tree.children[1])).toContain("Custom summary");
+    const placeholder = tree.children[1] as Element;
+    expect(placeholder.properties.id).toBe("featured");
+    expect(textContent(placeholder)).not.toContain("Custom summary");
+
+    const source = scriptText(tree);
+    expect(source).toContain("Custom summary");
+    expect(source).toContain('"divId":"featured"');
   });
 
-  it("uses the Europe/London date and changes daily", () => {
-    vi.useFakeTimers();
+  it("embeds the Europe/London timezone and candidates", () => {
     const root = makeSite("5.0.0");
     const ctx = makeCtx(root);
 
-    // 2026-06-30T23:30Z is 2026-07-01 00:30 BST in London.
-    vi.setSystemTime(new Date("2026-06-30T23:30:00Z"));
-    const first = rootWithDiv("random-featured-article");
-    runHtmlPlugin(first, ctx);
-    const firstText = textContent(first.children[1]);
+    const tree = rootWithDiv("random-featured-article");
+    runHtmlPlugin(tree, ctx);
 
-    const again = rootWithDiv("random-featured-article");
-    runHtmlPlugin(again, ctx);
-    expect(textContent(again.children[1])).toBe(firstText);
-
-    // Next London date: 2026-07-02 00:30 BST.
-    vi.setSystemTime(new Date("2026-07-01T23:30:00Z"));
-    const next = rootWithDiv("random-featured-article");
-    runHtmlPlugin(next, ctx);
-    expect(textContent(next.children[1])).not.toBe(firstText);
+    const source = scriptText(tree);
+    expect(source).toContain('"timeZone":"Europe/London"');
+    expect(source).toContain("First summary");
+    expect(source).toContain("Second summary");
   });
 });
 

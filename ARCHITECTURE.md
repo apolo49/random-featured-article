@@ -20,24 +20,28 @@ Quartz plugins are factory functions that return an object with a `name` and lif
    - This plugin only uses the transformer category. It does not add filters, emitters, page
      types, or layout components.
 
-The article is injected into the first element whose ID matches `divId`, replacing that
-element. The plugin injects its styles through Quartz's inline CSS resource hook; no
-client-side script is emitted.
+The transformer replaces the first element whose ID matches `divId` with a loading
+placeholder and injects an inline client script containing that page's candidate articles and
+options. The script chooses and renders the article in the browser on page load, so the
+featured article changes without a rebuild. The plugin injects its styles through Quartz's
+inline CSS resource hook.
 
 ## Daily Selection
 
 Selection is deterministic: the article index is derived from a seeded PRNG whose seed is
 the Europe/London calendar date (`YYYY-MM-DD`). The same date and candidate count therefore
-produce the same article on every machine and build. A sequence starting at a fixed epoch
+produce the same article on every machine and load. A sequence starting at a fixed epoch
 avoids repeating the previous day's article when there is more than one candidate.
 
-`getDateKey` uses `Intl.DateTimeFormat` with `timeZone`, defaulting to `Europe/London`, so
-the day boundary follows GMT (winter) and BST (summer) without a timezone library. The
-`timeZone` option can override the IANA zone.
+The index calculation lives in `date.ts` for builds and is mirrored in `client.ts` for the
+browser, so the page load and any build-time fallback use the same rule. `getDateKey` uses
+`Intl.DateTimeFormat` with `timeZone`, defaulting to `Europe/London`, so the day boundary
+follows GMT (winter) and BST (summer) without a timezone library. The `timeZone` option can
+override the IANA zone.
 
 ## Display Options
 
-The default render is a card containing a "Featured article" label, a linked title, and the
+The client script renders a card containing a "Featured article" label, a linked title, and the
 summary. `textOnly: true` renders only the summary text (plus optional link) inside a plain
 paragraph, with no label, title, or card styling. `showFullArticleLink: true` appends a link
 to the chosen article after the text/summary; `fullArticleText` customizes its label. The
@@ -52,7 +56,8 @@ The plugin uses `tsup` for bundling and declaration output.
   - `index.ts`: Main plugin exports.
   - `types.ts`: Shared type definitions.
 - **Styling**: CSS is supplied through the transformer's `externalResources` hook as an inline
-  resource, so no separate stylesheet or client script is needed.
+  resource. The client script is embedded per page, so there is no separate stylesheet or
+  script asset.
 
 ## Type System
 
@@ -63,7 +68,10 @@ The template relies on `@quartz-community/types` for core Quartz types.
 - **Plugin Interfaces**: `QuartzTransformerPlugin`, `QuartzTransformerPluginInstance`,
   `TreeTransform`, `QuartzComponentProps`, and `QuartzPluginData`.
 - **Render-Time Hook**: `RandomFeaturedArticlePluginInstance` extends the Quartz transformer
-  instance with the optional `renderTransforms` hook used to inject the article.
+  instance with the optional `renderTransforms` hook used to inject the placeholder and
+  client script.
+- **Client Data**: `ClientData` and `ClientArticle` in `client.ts` carry the embedded candidate
+  list, timezone, display options, and per-article hrefs used by the browser script.
 
 ## Export Conventions
 
@@ -92,16 +100,19 @@ The template relies on `@quartz-community/types` for core Quartz types.
 ## Directory Structure
 
 - `src/`: Source code.
-  - `featured-article.ts`: Candidate filtering, random selection, disk-frontmatter loading,
-    and article data types.
+  - `featured-article.ts`: Candidate filtering (including password-protected pages), random
+    selection, disk-frontmatter loading, and article data types.
   - `date.ts`: Europe/London date keys, seeded PRNG, and the daily no-repeat sequence.
+  - `client.ts`: Browser-side date key, seeded index, rendering, and fallback logic embedded
+    into each page.
   - `version.ts`: Quartz version detection and the 5.0 vs 5.2 implementation choice.
   - `index.ts`: Main entry point.
   - `transformer.ts`: Quartz transformer with both the `htmlPlugins` and
-    `renderTransforms` implementations.
+    `renderTransforms` implementations; injects the placeholder and client script.
   - `types.ts`: Public option/instance types.
-- `test/`: Unit tests for candidate filtering, rendering, fallback, disk loading,
-  version detection, date boundaries, and daily selection.
+- `test/`: Unit tests for candidate filtering, password exclusion, placeholder/script
+  injection, client rendering and date changes, disk loading, version detection, date
+  boundaries, and daily selection.
 - `dist/`: Build output.
 - `package.json`: Manifest and dependencies.
 - `tsup.config.ts`: Build configuration.
