@@ -3,4 +3,6 @@
 ---
 
 Add a transformer that renders a random summarized article into a configured div, with
-configurable div ID and frontmatter summary key.
+configurable div ID and frontmatter summary key. Supports Quartz 5.2+ (`renderTransforms`)
+and Quartz 5.0/5.1 (`htmlPlugins` with disk-based frontmatter loading), with a runtime
+version check to select the implementation.

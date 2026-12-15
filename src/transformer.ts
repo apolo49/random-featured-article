@@ -1,7 +1,10 @@
-import type { FullSlug, QuartzComponentProps } from "@quartz-community/types";
+import type { BuildCtx, FullSlug, QuartzComponentProps } from "@quartz-community/types";
 import { resolveRelative } from "@quartz-community/utils";
 import type { Element, ElementContent, Root, RootContent, Text } from "hast";
-import { getFeaturedArticle, type FeaturedArticle } from "./featured-article";
+import type { PluggableList } from "unified";
+import type { VFile } from "vfile";
+import { getDiskArticles, getFeaturedArticle, type FeaturedArticle } from "./featured-article";
+import { supportsRenderTransforms } from "./version";
 import type { RandomFeaturedArticleOptions, RandomFeaturedArticlePluginInstance } from "./types";
 
 const defaultOptions: Required<RandomFeaturedArticleOptions> = {
@@ -119,6 +122,21 @@ const replaceDiv = (nodes: RootContent[], divId: string, replacement: Element): 
   return false;
 };
 
+const createDiskHtmlPlugin = (ctx: BuildCtx, divId: string, summaryKey: string): PluggableList => {
+  const articles = getDiskArticles(ctx);
+  return [
+    () => (tree: Root, file: VFile) => {
+      const currentSlug = (file.data.slug ?? "") as FullSlug;
+      const article = getFeaturedArticle(articles, summaryKey, currentSlug);
+      const replacement = article
+        ? renderFeaturedArticle(article, currentSlug, divId)
+        : renderFallback(divId);
+
+      replaceDiv(tree.children, divId, replacement);
+    },
+  ];
+};
+
 /**
  * Inserts a randomly chosen article (one that has a frontmatter summary) into
  * the first element whose id matches `divId`. The article is chosen once per
@@ -133,25 +151,30 @@ export const RandomFeaturedArticle = (
 
   return {
     name: "RandomFeaturedArticle",
-    // Keep the plugin valid for Quartz loaders that validate transformers by
-    // these classic hooks. The actual injection happens in renderTransforms
-    // (Quartz 5.2+), which runs after the content tree is complete.
     markdownPlugins: () => [],
-    htmlPlugins: () => [],
-    renderTransforms: () => ({
-      after: [
-        (root: Root, slug: FullSlug, componentData: QuartzComponentProps) => {
-          if (!divId) return;
+    // Quartz 5.0 has no renderTransforms; use a rehype plugin that reads the
+    // markdown corpus from disk. Quartz 5.2+ has renderTransforms and passes
+    // fully parsed files, so use that path when the version check says so.
+    htmlPlugins: (ctx: BuildCtx) =>
+      supportsRenderTransforms(ctx) ? [] : createDiskHtmlPlugin(ctx, divId, frontmatterSummaryKey),
+    renderTransforms: (ctx?: BuildCtx) => {
+      if (ctx?.argv && !supportsRenderTransforms(ctx)) return {};
 
-          const article = getFeaturedArticle(componentData.allFiles, frontmatterSummaryKey, slug);
-          const replacement = article
-            ? renderFeaturedArticle(article, slug, divId)
-            : renderFallback(divId);
+      return {
+        after: [
+          (root: Root, slug: FullSlug, componentData: QuartzComponentProps) => {
+            if (!divId) return;
 
-          replaceDiv(root.children, divId, replacement);
-        },
-      ],
-    }),
+            const article = getFeaturedArticle(componentData.allFiles, frontmatterSummaryKey, slug);
+            const replacement = article
+              ? renderFeaturedArticle(article, slug, divId)
+              : renderFallback(divId);
+
+            replaceDiv(root.children, divId, replacement);
+          },
+        ],
+      };
+    },
     externalResources() {
       return {
         css: [{ content: css, inline: true }],

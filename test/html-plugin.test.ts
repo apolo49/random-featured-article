@@ -1,0 +1,151 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { BuildCtx } from "@quartz-community/types";
+import type { Element, Root } from "hast";
+import type { VFile } from "vfile";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RandomFeaturedArticle } from "../src/transformer";
+import { detectQuartzVersion, supportsRenderTransforms } from "../src/version";
+import { textContent } from "./helpers";
+
+const roots: string[] = [];
+
+const makeSite = (quartzVersion: string): string => {
+  const root = mkdtempSync(join(tmpdir(), "random-featured-article-"));
+  roots.push(root);
+  mkdirSync(join(root, "content", "notes"), { recursive: true });
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ name: "@jackyzha0/quartz", version: quartzVersion }),
+  );
+  writeFileSync(join(root, "content", "index.md"), '<div id="random-featured-article"></div>\n');
+  writeFileSync(
+    join(root, "content", "notes", "alpha.md"),
+    "---\ntitle: Alpha\nsummary: First summary\n---\n# Alpha\n",
+  );
+  writeFileSync(
+    join(root, "content", "notes", "beta.md"),
+    "---\ntitle: Beta\nsummary: Second summary\n---\n# Beta\n",
+  );
+  return root;
+};
+
+const makeCtx = (root: string): BuildCtx =>
+  ({
+    buildId: "test",
+    argv: {
+      directory: join(root, "content"),
+      verbose: false,
+      output: join(root, "public"),
+      serve: false,
+      watch: false,
+      port: 0,
+      wsPort: 0,
+    },
+    cfg: {},
+    allFiles: ["index.md", "notes/alpha.md", "notes/beta.md"],
+    allSlugs: ["index", "notes/alpha", "notes/beta"],
+    incremental: false,
+  }) as unknown as BuildCtx;
+
+const rootWithDiv = (id: string): Root => ({
+  type: "root",
+  children: [
+    {
+      type: "element",
+      tagName: "p",
+      properties: {},
+      children: [{ type: "text", value: "before" }],
+    },
+    { type: "element", tagName: "div", properties: { id }, children: [] },
+    { type: "element", tagName: "p", properties: {}, children: [{ type: "text", value: "after" }] },
+  ],
+});
+
+const runHtmlPlugin = (root: Root, ctx: BuildCtx, slug = "index"): void => {
+  const plugin = RandomFeaturedArticle({
+    divId: "random-featured-article",
+    frontmatterSummaryKey: "summary",
+  });
+  const plugins = plugin.htmlPlugins?.(ctx) ?? [];
+  expect(plugins).toHaveLength(1);
+  const transformer = (plugins[0] as () => (tree: Root, file: VFile) => void)();
+  transformer(root, { data: { slug } } as VFile);
+};
+
+afterEach(() => {
+  while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true });
+  vi.restoreAllMocks();
+});
+
+describe("RandomFeaturedArticle on Quartz 5.0", () => {
+  it("fills the div from frontmatter read from disk", () => {
+    const root = makeSite("5.0.0");
+    const ctx = makeCtx(root);
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+
+    const tree = rootWithDiv("random-featured-article");
+    runHtmlPlugin(tree, ctx);
+
+    random.mockRestore();
+
+    const article = tree.children[1] as Element;
+    expect(article.properties.id).toBe("random-featured-article");
+    expect(textContent(article)).toContain("Alpha");
+    expect(textContent(article)).toContain("First summary");
+  });
+
+  it("falls back when no article has a summary", () => {
+    const root = makeSite("5.0.0");
+    writeFileSync(join(root, "content", "notes", "alpha.md"), "# Alpha\n");
+    writeFileSync(join(root, "content", "notes", "beta.md"), "# Beta\n");
+    const ctx = makeCtx(root);
+
+    const tree = rootWithDiv("random-featured-article");
+    runHtmlPlugin(tree, ctx);
+
+    expect(textContent(tree.children[1])).toContain("No featured article");
+  });
+});
+
+describe("Quartz version detection", () => {
+  it("uses renderTransforms on 5.2+ and htmlPlugins on 5.0", () => {
+    const root500 = makeSite("5.0.0");
+    const root520 = makeSite("5.2.0");
+    const plugin = RandomFeaturedArticle({
+      divId: "random-featured-article",
+      frontmatterSummaryKey: "summary",
+    });
+
+    const ctx500 = makeCtx(root500);
+    const ctx520 = makeCtx(root520);
+
+    expect(detectQuartzVersion(ctx500)).toBe("5.0.0");
+    expect(supportsRenderTransforms(ctx500)).toBe(false);
+    expect(plugin.htmlPlugins?.(ctx500)).toHaveLength(1);
+    expect(plugin.renderTransforms?.(ctx500)).toEqual({});
+
+    expect(detectQuartzVersion(ctx520)).toBe("5.2.0");
+    expect(supportsRenderTransforms(ctx520)).toBe(true);
+    expect(plugin.htmlPlugins?.(ctx520)).toEqual([]);
+    expect(plugin.renderTransforms?.(ctx520).after).toHaveLength(1);
+  });
+
+  it("reads the version from a Quartz dependency range", () => {
+    const root = mkdtempSync(join(tmpdir(), "random-featured-article-"));
+    roots.push(root);
+    mkdirSync(join(root, "content"), { recursive: true });
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({
+        name: "my-site",
+        dependencies: { "@jackyzha0/quartz": "^5.2.0" },
+      }),
+    );
+
+    const ctx = makeCtx(root);
+    expect(detectQuartzVersion(ctx)).toBe("5.2.0");
+    expect(supportsRenderTransforms(ctx)).toBe(true);
+  });
+});

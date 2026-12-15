@@ -1,4 +1,8 @@
-import type { QuartzPluginData } from "@quartz-community/types";
+import { readFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import matter from "gray-matter";
+import type { BuildCtx, FilePath, FullSlug, QuartzPluginData } from "@quartz-community/types";
+import { slugifyFilePath } from "@quartz-community/utils";
 
 export interface FeaturedArticle {
   slug: string;
@@ -90,4 +94,39 @@ export const getFeaturedArticle = (
 ): FeaturedArticle | undefined => {
   const candidates = getFeaturedArticleCandidates(files, summaryKey, currentSlug);
   return pickRandom(candidates, random);
+};
+
+const readFrontmatter = (filePath: string): Record<string, unknown> => {
+  const parsed = matter(readFileSync(filePath, "utf8"));
+  return parsed.data && typeof parsed.data === "object"
+    ? (parsed.data as Record<string, unknown>)
+    : {};
+};
+
+const fileToQuartzData = (file: FilePath, directory: string): QuartzPluginData => {
+  const absolute = isAbsolute(file) ? file : join(directory, file);
+  return {
+    slug: slugifyFilePath(file) as FullSlug,
+    frontmatter: readFrontmatter(absolute),
+    filePath: absolute,
+  } as unknown as QuartzPluginData;
+};
+
+const articleCache = new WeakMap<BuildCtx, QuartzPluginData[]>();
+
+/**
+ * Quartz 5.0 passes only file paths (not parsed frontmatter) to transformers.
+ * Read the markdown corpus from disk so the plugin can still choose from every
+ * article. Quartz 5.1+ passes full `QuartzPluginData` objects through the
+ * render-time transform instead.
+ */
+export const getDiskArticles = (ctx: BuildCtx): QuartzPluginData[] => {
+  const cached = articleCache.get(ctx);
+  if (cached) return cached;
+
+  const articles = ctx.allFiles
+    .filter((file) => file.endsWith(".md"))
+    .map((file) => fileToQuartzData(file, ctx.argv.directory));
+  articleCache.set(ctx, articles);
+  return articles;
 };

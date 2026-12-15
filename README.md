@@ -101,9 +101,16 @@ escaped rather than interpreted as HTML.
 
 ## Requirements
 
-Quartz 5.2 or newer. The plugin uses Quartz's `renderTransforms` hook, which runs at render time
-when all pages and their frontmatter are available. Quartz 5.1 and older do not call that hook,
-so the div will not be filled there.
+Quartz 5.0 or newer. The plugin supports both transformer APIs:
+
+- **Quartz 5.2+**: uses `renderTransforms`, which receives every page and its parsed
+  frontmatter after the content tree is complete.
+- **Quartz 5.0/5.1**: uses `htmlPlugins`, which runs earlier and only sees file paths.
+  The plugin reads the markdown corpus from disk (including frontmatter) at build time.
+
+The plugin detects the host version from the site's `package.json` (or a
+`@jackyzha0/quartz` dependency range). If the version cannot be determined, it safely
+uses the `htmlPlugins` path, which works on every supported version.
 
 ## Development
 
@@ -118,7 +125,10 @@ plugin to `dist/` and regenerates type declarations.
 
 ## How it works
 
-`RandomFeaturedArticle` is a Quartz transformer. On every page render it inspects the page's
-HAST tree, finds the first element whose ID matches `divId`, and replaces it with a rendered
-article element. Candidates come from Quartz's `allFiles` at render time, including each
-page's frontmatter. The plugin injects its styles through Quartz's inline CSS resource hook.
+`RandomFeaturedArticle` is a Quartz transformer. On every page containing the div, it finds
+the first element whose ID matches `divId` and replaces it with a rendered article element.
+On Quartz 5.2+ the article is chosen in `renderTransforms` from Quartz's fully parsed
+`allFiles`, including each page's frontmatter. On Quartz 5.0/5.1 the same choice is made in
+an `htmlPlugins` rehype plugin by reading the markdown corpus and its frontmatter from disk.
+The plugin injects its styles through Quartz's inline CSS resource hook; no client-side
+JavaScript is required or emitted.

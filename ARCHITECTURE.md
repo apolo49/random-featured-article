@@ -9,14 +9,20 @@ Quartz plugins are factory functions that return an object with a `name` and lif
 1. **Loading**: Quartz imports the plugin from the plugin list in `quartz.config.yaml`.
 2. **Initialization**: The factory function is called with user options.
 3. **Build Integration**:
-   - **Transformers**: Run during the `transform` phase (remark/rehype) and again at render time
-     through `renderTransforms` (Quartz 5.2+).
+   - **Transformers**: On Quartz 5.2+, `renderTransforms` runs after the page content tree
+     is complete and receives every published page (`componentData.allFiles`) with parsed
+     frontmatter.
+   - On Quartz 5.0/5.1, `htmlPlugins` runs earlier and sees only file paths; the plugin
+     reads the markdown corpus from disk to recover frontmatter.
+   - The plugin picks the implementation with a runtime Quartz version check
+     (`supportsRenderTransforms` in `version.ts`), falling back to `htmlPlugins` when the
+     version is unknown.
    - This plugin only uses the transformer category. It does not add filters, emitters, page
      types, or layout components.
 
-The transformer's `renderTransforms` hook runs after the page content tree is complete and with
-access to every published page (`componentData.allFiles`), which is what makes selecting from
-the full corpus possible.
+The article is injected into the first element whose ID matches `divId`, replacing that
+element. The plugin injects its styles through Quartz's inline CSS resource hook; no
+client-side script is emitted.
 
 ## Build System
 
@@ -47,8 +53,8 @@ The template relies on `@quartz-community/types` for core Quartz types.
 
 ## Dependency Management
 
-- **peerDependencies**: `preact`, `vfile`, and `@jackyzha0/quartz` (optional).
-- **dependencies**: `@quartz-community/types`, `@quartz-community/utils`.
+- **peerDependencies**: `vfile` (optional).
+- **dependencies**: `@quartz-community/types`, `@quartz-community/utils`, `gray-matter`.
 - **devDependencies**: Build tools, linters, and test runners.
 
 ## Testing Infrastructure
@@ -59,16 +65,22 @@ The template relies on `@quartz-community/types` for core Quartz types.
 
 ## CI/CD Pipeline
 
-- **GitHub Actions**: Runs `npm run check` on PRs and publishes to npm on version tags (`v*`).
+- **GitHub Actions**: Runs `bun run check` on PRs and publishes to npm on version tags (`v*`).
+  Workflows use Bun (`oven-sh/setup-bun@v2`, `bun install`, `bun run ...`) and track
+  `bun.lock`.
 
 ## Directory Structure
 
 - `src/`: Source code.
-  - `featured-article.ts`: Candidate filtering, random selection, and article data types.
+  - `featured-article.ts`: Candidate filtering, random selection, disk-frontmatter loading,
+    and article data types.
+  - `version.ts`: Quartz version detection and the 5.0 vs 5.2 implementation choice.
   - `index.ts`: Main entry point.
-  - `transformer.ts`: Quartz transformer with the render-time div replacement.
+  - `transformer.ts`: Quartz transformer with both the `htmlPlugins` and
+    `renderTransforms` implementations.
   - `types.ts`: Public option/instance types.
-- `test/`: Unit tests for candidate filtering, rendering, and fallback behavior.
+- `test/`: Unit tests for candidate filtering, rendering, fallback, disk loading, and
+  version detection.
 - `dist/`: Build output.
 - `package.json`: Manifest and dependencies.
 - `tsup.config.ts`: Build configuration.
