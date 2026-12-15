@@ -74,7 +74,8 @@ export const getFeaturedArticleCandidates = (
         summary,
       };
     })
-    .filter((article): article is FeaturedArticle => article !== undefined);
+    .filter((article): article is FeaturedArticle => article !== undefined)
+    .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
 };
 
 export const pickRandom = <T>(

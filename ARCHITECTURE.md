@@ -24,6 +24,17 @@ The article is injected into the first element whose ID matches `divId`, replaci
 element. The plugin injects its styles through Quartz's inline CSS resource hook; no
 client-side script is emitted.
 
+## Daily Selection
+
+Selection is deterministic: the article index is derived from a seeded PRNG whose seed is
+the Europe/London calendar date (`YYYY-MM-DD`). The same date and candidate count therefore
+produce the same article on every machine and build. A sequence starting at a fixed epoch
+avoids repeating the previous day's article when there is more than one candidate.
+
+`getDateKey` uses `Intl.DateTimeFormat` with `timeZone`, defaulting to `Europe/London`, so
+the day boundary follows GMT (winter) and BST (summer) without a timezone library. The
+`timeZone` option can override the IANA zone.
+
 ## Build System
 
 The plugin uses `tsup` for bundling and declaration output.
@@ -74,13 +85,14 @@ The template relies on `@quartz-community/types` for core Quartz types.
 - `src/`: Source code.
   - `featured-article.ts`: Candidate filtering, random selection, disk-frontmatter loading,
     and article data types.
+  - `date.ts`: Europe/London date keys, seeded PRNG, and the daily no-repeat sequence.
   - `version.ts`: Quartz version detection and the 5.0 vs 5.2 implementation choice.
   - `index.ts`: Main entry point.
   - `transformer.ts`: Quartz transformer with both the `htmlPlugins` and
     `renderTransforms` implementations.
   - `types.ts`: Public option/instance types.
-- `test/`: Unit tests for candidate filtering, rendering, fallback, disk loading, and
-  version detection.
+- `test/`: Unit tests for candidate filtering, rendering, fallback, disk loading,
+  version detection, date boundaries, and daily selection.
 - `dist/`: Build output.
 - `package.json`: Manifest and dependencies.
 - `tsup.config.ts`: Build configuration.

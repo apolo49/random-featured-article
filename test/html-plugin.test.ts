@@ -77,23 +77,20 @@ const runHtmlPlugin = (root: Root, ctx: BuildCtx, slug = "index"): void => {
 afterEach(() => {
   while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true });
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("RandomFeaturedArticle on Quartz 5.0", () => {
   it("fills the div from frontmatter read from disk", () => {
     const root = makeSite("5.0.0");
     const ctx = makeCtx(root);
-    const random = vi.spyOn(Math, "random").mockReturnValue(0);
 
     const tree = rootWithDiv("random-featured-article");
     runHtmlPlugin(tree, ctx);
 
-    random.mockRestore();
-
     const article = tree.children[1] as Element;
     expect(article.properties.id).toBe("random-featured-article");
-    expect(textContent(article)).toContain("Alpha");
-    expect(textContent(article)).toContain("First summary");
+    expect(textContent(article)).toMatch(/(Alpha[\s\S]*First summary)|(Beta[\s\S]*Second summary)/);
   });
 
   it("falls back when no article has a summary", () => {
@@ -114,10 +111,7 @@ describe("RandomFeaturedArticle on Quartz 5.0", () => {
       join(root, "content", "notes", "alpha.md"),
       "---\ntitle: Alpha\ndescription: Custom summary\n---\n# Alpha\n",
     );
-    writeFileSync(
-      join(root, "content", "notes", "beta.md"),
-      "---\ntitle: Beta\ndescription: Another custom summary\n---\n# Beta\n",
-    );
+    writeFileSync(join(root, "content", "notes", "beta.md"), "---\ntitle: Beta\n---\n# Beta\n");
     const ctx = makeCtx(root);
     const plugin = RandomFeaturedArticle({
       divId: "featured",
@@ -126,13 +120,33 @@ describe("RandomFeaturedArticle on Quartz 5.0", () => {
     const plugins = plugin.htmlPlugins?.(ctx) ?? [];
     expect(plugins).toHaveLength(1);
     const transformer = (plugins[0] as () => (tree: Root, file: VFile) => void)();
-    const random = vi.spyOn(Math, "random").mockReturnValue(0);
     const tree = rootWithDiv("featured");
     transformer(tree, { data: { slug: "index" } } as VFile);
-    random.mockRestore();
 
     expect(tree.children[1]).toMatchObject({ properties: { id: "featured" } });
     expect(textContent(tree.children[1])).toContain("Custom summary");
+  });
+
+  it("uses the Europe/London date and changes daily", () => {
+    vi.useFakeTimers();
+    const root = makeSite("5.0.0");
+    const ctx = makeCtx(root);
+
+    // 2026-06-30T23:30Z is 2026-07-01 00:30 BST in London.
+    vi.setSystemTime(new Date("2026-06-30T23:30:00Z"));
+    const first = rootWithDiv("random-featured-article");
+    runHtmlPlugin(first, ctx);
+    const firstText = textContent(first.children[1]);
+
+    const again = rootWithDiv("random-featured-article");
+    runHtmlPlugin(again, ctx);
+    expect(textContent(again.children[1])).toBe(firstText);
+
+    // Next London date: 2026-07-02 00:30 BST.
+    vi.setSystemTime(new Date("2026-07-01T23:30:00Z"));
+    const next = rootWithDiv("random-featured-article");
+    runHtmlPlugin(next, ctx);
+    expect(textContent(next.children[1])).not.toBe(firstText);
   });
 });
 

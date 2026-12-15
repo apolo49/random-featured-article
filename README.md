@@ -65,6 +65,7 @@ plugins:
     options:
       divId: featured-article
       frontmatterSummaryKey: summary
+      timeZone: Europe/London
 ```
 
 ## Options
@@ -73,6 +74,7 @@ plugins:
 | ----------------------- | ------------------------- | --------------------------------------------------- |
 | `divId`                 | `random-featured-article` | ID of the div that receives the featured article.   |
 | `frontmatterSummaryKey` | `summary`                 | Frontmatter key containing the article summary.     |
+| `timeZone`              | `Europe/London`           | IANA timezone used to determine the featured day.   |
 
 ## Frontmatter
 
@@ -94,6 +96,11 @@ escaped rather than interpreted as HTML.
 
 - On each build, the plugin picks one article with a summary for each page containing the div.
   The index page therefore shows one featured article until the next build.
+- The article is seeded from the Europe/London calendar date, so everyone sees the same
+  featured article on the same day. It changes daily and avoids repeating the previous
+  day's article when there is more than one candidate.
+- `timeZone` defaults to `Europe/London`, so the day boundary follows GMT in winter and
+  BST in summer. Set another IANA timezone if the site is not UK-based.
 - The current page is never featured as its own featured article.
 - Tag pages, folder index pages, and the 404 page are excluded.
 - Pages without a string summary (missing, empty, or non-string) are not candidates.

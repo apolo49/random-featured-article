@@ -5134,6 +5134,76 @@ VFileMessage.prototype.place = void 0;
 VFileMessage.prototype.ruleId = void 0;
 VFileMessage.prototype.source = void 0;
 
+// src/date.ts
+var hashString = (value) => {
+  let hash = 2166136261;
+  for (let index2 = 0; index2 < value.length; index2++) {
+    hash ^= value.charCodeAt(index2);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+};
+var mulberry32 = (seed) => {
+  let state = seed >>> 0;
+  return () => {
+    state = state + 1831565813 >>> 0;
+    let value = state;
+    value = Math.imul(value ^ value >>> 15, value | 1);
+    value ^= value + Math.imul(value ^ value >>> 7, value | 61);
+    return ((value ^ value >>> 14) >>> 0) / 4294967296;
+  };
+};
+var createSeededRandom = (seed) => mulberry32(hashString(seed));
+var getDateKey = (timeZone = "Europe/London", now = /* @__PURE__ */ new Date()) => {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(now);
+  const value = (type) => parts.find((part) => part.type === type)?.value;
+  const year = value("year");
+  const month = value("month");
+  const day = value("day");
+  if (!year || !month || !day) return now.toISOString().slice(0, 10);
+  return `${year}-${month}-${day}`;
+};
+var shiftDateKey = (dateKey, days) => {
+  const match = dateKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return dateKey;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+var EPOCH = "2020-01-01";
+var DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+var indexCache = /* @__PURE__ */ new Map();
+var naiveIndex = (dateKey, length) => Math.floor(createSeededRandom(`random-featured-article:${dateKey}`)() * length);
+var dailyIndex = (dateKey, length) => {
+  const cacheKey = `${length}:${dateKey}`;
+  const cached = indexCache.get(cacheKey);
+  if (cached !== void 0) return cached;
+  let index2;
+  if (!DATE_PATTERN.test(dateKey) || dateKey < EPOCH) {
+    index2 = naiveIndex(dateKey, length);
+  } else {
+    index2 = naiveIndex(EPOCH, length);
+    let cursor = EPOCH;
+    while (cursor !== dateKey) {
+      const next = shiftDateKey(cursor, 1);
+      const naive = naiveIndex(next, length);
+      index2 = naive === index2 ? (naive + 1) % length : naive;
+      cursor = next;
+    }
+  }
+  indexCache.set(cacheKey, index2);
+  return index2;
+};
+var pickDailyArticle = (articles, dateKey) => {
+  if (articles.length === 0) return void 0;
+  return articles[dailyIndex(dateKey, articles.length)];
+};
+
 // src/featured-article.ts
 var import_gray_matter = __toESM(require_gray_matter());
 var EXCLUDED_SLUG_PREFIXES = ["tags/", "tag/", "folders/", "folder/"];
@@ -5174,16 +5244,7 @@ var getFeaturedArticleCandidates = (files, summaryKey, currentSlug) => {
       title: getTitle(file),
       summary
     };
-  }).filter((article) => article !== void 0);
-};
-var pickRandom = (items, random = Math.random) => {
-  if (items.length === 0) return void 0;
-  const index2 = Math.min(items.length - 1, Math.floor(random() * items.length));
-  return items[index2];
-};
-var getFeaturedArticle = (files, summaryKey, currentSlug, random = Math.random) => {
-  const candidates = getFeaturedArticleCandidates(files, summaryKey, currentSlug);
-  return pickRandom(candidates, random);
+  }).filter((article) => article !== void 0).sort((a2, b2) => a2.slug < b2.slug ? -1 : a2.slug > b2.slug ? 1 : 0);
 };
 var readFrontmatter = (filePath) => {
   const parsed = (0, import_gray_matter.default)(readFileSync(filePath, "utf8"));
@@ -5238,7 +5299,8 @@ var supportsRenderTransforms = (ctx) => isAtLeast(detectQuartzVersion(ctx), 5, 2
 // src/transformer.ts
 var defaultOptions = {
   divId: "random-featured-article",
-  frontmatterSummaryKey: "summary"
+  frontmatterSummaryKey: "summary",
+  timeZone: "Europe/London"
 };
 var css = `
 .random-featured-article {
@@ -5331,12 +5393,16 @@ var replaceDiv = (nodes, divId, replacement) => {
   }
   return false;
 };
-var createDiskHtmlPlugin = (ctx, divId, summaryKey) => {
+var pickForDate = (files, summaryKey, currentSlug, timeZone) => {
+  const candidates = getFeaturedArticleCandidates(files, summaryKey, currentSlug);
+  return pickDailyArticle(candidates, getDateKey(timeZone));
+};
+var createDiskHtmlPlugin = (ctx, divId, summaryKey, timeZone) => {
   const articles = getDiskArticles(ctx);
   return [
     () => (tree, file) => {
       const currentSlug = file.data.slug ?? "";
-      const article = getFeaturedArticle(articles, summaryKey, currentSlug);
+      const article = pickForDate(articles, summaryKey, currentSlug, timeZone);
       const replacement = article ? renderFeaturedArticle(article, currentSlug, divId) : renderFallback(divId);
       replaceDiv(tree.children, divId, replacement);
     }
@@ -5344,21 +5410,26 @@ var createDiskHtmlPlugin = (ctx, divId, summaryKey) => {
 };
 var RandomFeaturedArticle = (userOptions) => {
   const options2 = { ...defaultOptions, ...userOptions };
-  const { divId, frontmatterSummaryKey } = options2;
+  const { divId, frontmatterSummaryKey, timeZone } = options2;
   return {
     name: "RandomFeaturedArticle",
     markdownPlugins: () => [],
     // Quartz 5.0 has no renderTransforms; use a rehype plugin that reads the
     // markdown corpus from disk. Quartz 5.2+ has renderTransforms and passes
     // fully parsed files, so use that path when the version check says so.
-    htmlPlugins: (ctx) => supportsRenderTransforms(ctx) ? [] : createDiskHtmlPlugin(ctx, divId, frontmatterSummaryKey),
+    htmlPlugins: (ctx) => supportsRenderTransforms(ctx) ? [] : createDiskHtmlPlugin(ctx, divId, frontmatterSummaryKey, timeZone),
     renderTransforms: (ctx) => {
       if (ctx?.argv && !supportsRenderTransforms(ctx)) return {};
       return {
         after: [
           (root, slug, componentData) => {
             if (!divId) return;
-            const article = getFeaturedArticle(componentData.allFiles, frontmatterSummaryKey, slug);
+            const article = pickForDate(
+              componentData.allFiles,
+              frontmatterSummaryKey,
+              slug,
+              timeZone
+            );
             const replacement = article ? renderFeaturedArticle(article, slug, divId) : renderFallback(divId);
             replaceDiv(root.children, divId, replacement);
           }

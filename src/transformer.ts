@@ -1,15 +1,26 @@
-import type { BuildCtx, FullSlug, QuartzComponentProps } from "@quartz-community/types";
+import type {
+  BuildCtx,
+  FullSlug,
+  QuartzComponentProps,
+  QuartzPluginData,
+} from "@quartz-community/types";
 import { resolveRelative } from "@quartz-community/utils";
 import type { Element, ElementContent, Root, RootContent, Text } from "hast";
 import type { PluggableList } from "unified";
 import type { VFile } from "vfile";
-import { getDiskArticles, getFeaturedArticle, type FeaturedArticle } from "./featured-article";
+import { getDateKey, pickDailyArticle } from "./date";
+import {
+  getDiskArticles,
+  getFeaturedArticleCandidates,
+  type FeaturedArticle,
+} from "./featured-article";
 import { supportsRenderTransforms } from "./version";
 import type { RandomFeaturedArticleOptions, RandomFeaturedArticlePluginInstance } from "./types";
 
 const defaultOptions: Required<RandomFeaturedArticleOptions> = {
   divId: "random-featured-article",
   frontmatterSummaryKey: "summary",
+  timeZone: "Europe/London",
 };
 
 const css = `
@@ -122,12 +133,27 @@ const replaceDiv = (nodes: RootContent[], divId: string, replacement: Element): 
   return false;
 };
 
-const createDiskHtmlPlugin = (ctx: BuildCtx, divId: string, summaryKey: string): PluggableList => {
+const pickForDate = (
+  files: readonly QuartzPluginData[],
+  summaryKey: string,
+  currentSlug: string,
+  timeZone: string,
+): FeaturedArticle | undefined => {
+  const candidates = getFeaturedArticleCandidates(files, summaryKey, currentSlug);
+  return pickDailyArticle(candidates, getDateKey(timeZone));
+};
+
+const createDiskHtmlPlugin = (
+  ctx: BuildCtx,
+  divId: string,
+  summaryKey: string,
+  timeZone: string,
+): PluggableList => {
   const articles = getDiskArticles(ctx);
   return [
     () => (tree: Root, file: VFile) => {
       const currentSlug = (file.data.slug ?? "") as FullSlug;
-      const article = getFeaturedArticle(articles, summaryKey, currentSlug);
+      const article = pickForDate(articles, summaryKey, currentSlug, timeZone);
       const replacement = article
         ? renderFeaturedArticle(article, currentSlug, divId)
         : renderFallback(divId);
@@ -147,7 +173,7 @@ export const RandomFeaturedArticle = (
   userOptions?: Partial<RandomFeaturedArticleOptions>,
 ): RandomFeaturedArticlePluginInstance => {
   const options = { ...defaultOptions, ...userOptions };
-  const { divId, frontmatterSummaryKey } = options;
+  const { divId, frontmatterSummaryKey, timeZone } = options;
 
   return {
     name: "RandomFeaturedArticle",
@@ -156,7 +182,9 @@ export const RandomFeaturedArticle = (
     // markdown corpus from disk. Quartz 5.2+ has renderTransforms and passes
     // fully parsed files, so use that path when the version check says so.
     htmlPlugins: (ctx: BuildCtx) =>
-      supportsRenderTransforms(ctx) ? [] : createDiskHtmlPlugin(ctx, divId, frontmatterSummaryKey),
+      supportsRenderTransforms(ctx)
+        ? []
+        : createDiskHtmlPlugin(ctx, divId, frontmatterSummaryKey, timeZone),
     renderTransforms: (ctx?: BuildCtx) => {
       if (ctx?.argv && !supportsRenderTransforms(ctx)) return {};
 
@@ -165,7 +193,12 @@ export const RandomFeaturedArticle = (
           (root: Root, slug: FullSlug, componentData: QuartzComponentProps) => {
             if (!divId) return;
 
-            const article = getFeaturedArticle(componentData.allFiles, frontmatterSummaryKey, slug);
+            const article = pickForDate(
+              componentData.allFiles,
+              frontmatterSummaryKey,
+              slug,
+              timeZone,
+            );
             const replacement = article
               ? renderFeaturedArticle(article, slug, divId)
               : renderFallback(divId);

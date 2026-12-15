@@ -100,13 +100,17 @@
     "defaultEnabled": true,
     "defaultOptions": {
       "divId": "random-featured-article",
-      "frontmatterSummaryKey": "summary"
+      "frontmatterSummaryKey": "summary",
+      "timeZone": "Europe/London"
     },
     "optionSchema": {
       "divId": {
         "type": "string"
       },
       "frontmatterSummaryKey": {
+        "type": "string"
+      },
+      "timeZone": {
         "type": "string"
       }
     }

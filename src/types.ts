@@ -25,6 +25,8 @@ export interface RandomFeaturedArticleOptions {
   divId: string;
   /** frontmatter key containing the article summary. */
   frontmatterSummaryKey: string;
+  /** IANA timezone used to determine the current featured-article day. */
+  timeZone: string;
 }
 
 import type {

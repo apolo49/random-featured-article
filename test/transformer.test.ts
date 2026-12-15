@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { QuartzPluginData } from "@quartz-community/types";
 import type { Element, Root } from "hast";
 import { RandomFeaturedArticle } from "../src/transformer";
@@ -40,6 +40,11 @@ const runTransform = (
   return root;
 };
 
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
 describe("RandomFeaturedArticle", () => {
   it("replaces the identified div with a random article that has a summary", () => {
     const root = rootWithDiv("random-featured-article");
@@ -48,14 +53,12 @@ describe("RandomFeaturedArticle", () => {
       file("notes/beta", { title: "Beta", summary: "Second summary" }),
     ];
 
-    const random = vi.spyOn(Math, "random").mockReturnValue(0);
     runTransform(
       { divId: "random-featured-article", frontmatterSummaryKey: "summary" },
       root,
       "index",
       files,
     );
-    random.mockRestore();
 
     const article = root.children[1] as Element;
     expect(article.tagName).toBe("div");
@@ -64,8 +67,7 @@ describe("RandomFeaturedArticle", () => {
 
     const rendered = textContent(article);
     expect(rendered).toContain("Featured article");
-    expect(rendered).toMatch(/Alpha|Beta/);
-    expect(rendered).toMatch(/First summary|Second summary/);
+    expect(rendered).toMatch(/(Alpha[\s\S]*First summary)|(Beta[\s\S]*Second summary)/);
 
     const links = article.children.flatMap((child) =>
       child.type === "element" && child.tagName === "p" && Array.isArray(child.properties.className)
@@ -75,7 +77,37 @@ describe("RandomFeaturedArticle", () => {
         : [],
     );
     expect(links).toHaveLength(1);
-    expect((links[0] as Element).properties.href).toBe("./notes/alpha");
+    const href = (links[0] as Element).properties.href;
+    expect(["./notes/alpha", "./notes/beta"]).toContain(href);
+    if (href === "./notes/alpha") expect(rendered).toContain("First summary");
+    else expect(rendered).toContain("Second summary");
+  });
+
+  it("uses the Europe/London date and stays stable until the next day", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-30T23:30:00Z"));
+
+    const files = [
+      file("notes/alpha", { title: "Alpha", summary: "First summary" }),
+      file("notes/beta", { title: "Beta", summary: "Second summary" }),
+    ];
+    const run = () => {
+      const root = rootWithDiv("random-featured-article");
+      runTransform(
+        { divId: "random-featured-article", frontmatterSummaryKey: "summary" },
+        root,
+        "index",
+        files,
+      );
+      return textContent(root.children[1]);
+    };
+
+    const first = run();
+    expect(run()).toBe(first);
+
+    // Next London date: 2026-07-02 00:30 BST.
+    vi.setSystemTime(new Date("2026-07-01T23:30:00Z"));
+    expect(run()).not.toBe(first);
   });
 
   it("uses a custom div id and summary frontmatter key", () => {
