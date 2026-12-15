@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createClientScript, type ClientData, type ClientArticle } from "../src/client";
+import { createClientScript, type ClientArticle, type ClientPayload } from "../src/client";
 import { getDateKey, pickDailyArticle } from "../src/date";
 
 interface FakeNode {
@@ -24,6 +24,7 @@ class FakeElement implements FakeNode {
   className = "";
   href = "";
   id = "";
+  private attributes = new Map<string, string>();
 
   constructor(readonly tagName: string) {}
 
@@ -34,7 +35,16 @@ class FakeElement implements FakeNode {
   }
 
   replaceChildren(...children: FakeNode[]): void {
-    this.children = [...children];
+    this.children = children;
+    children.forEach((child) => (child.parentNode = this));
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
   }
 
   get textContent(): string {
@@ -50,13 +60,12 @@ const nodeText = (node: FakeNode): string =>
   node.nodeType === 3 ? (node.value ?? "") : node.children.map(nodeText).join("");
 
 const createDocument = (container: FakeElement) => {
-  const elements = new Map<string, FakeElement>([[container.id, container]]);
   const listeners: Record<string, Array<() => void>> = {};
   let intervalCallback: (() => void) | null = null;
 
   const document = {
     readyState: "complete",
-    getElementById: (id: string) => elements.get(id) ?? null,
+    querySelectorAll: (_selector: string) => [container],
     createElement: (tagName: string) => new FakeElement(tagName),
     createTextNode: (value: string) => new FakeText(value),
     addEventListener: (event: string, callback: () => void) => {
@@ -75,6 +84,7 @@ const createDocument = (container: FakeElement) => {
     document,
     window,
     triggerDomContentLoaded: () => listeners.DOMContentLoaded?.forEach((callback) => callback()),
+    triggerNav: () => listeners.nav?.forEach((callback) => callback()),
     tickInterval: () => intervalCallback?.(),
   };
 };
@@ -91,8 +101,7 @@ const findElements = (node: FakeNode, tagName: string): FakeElement[] => {
   return found;
 };
 
-const makeData = (overrides: Partial<ClientData> = {}): ClientData => ({
-  divId: "random-featured-article",
+const makePayload = (overrides: Partial<ClientPayload> = {}): ClientPayload => ({
   timeZone: "Europe/London",
   textOnly: true,
   showFullArticleLink: true,
@@ -110,15 +119,16 @@ const makeData = (overrides: Partial<ClientData> = {}): ClientData => ({
   ...overrides,
 });
 
-const expectedArticle = (data: ClientData): ClientArticle | undefined => {
-  const picked = pickDailyArticle(data.articles, getDateKey(data.timeZone));
-  return picked ? data.articles.find((article) => article.slug === picked.slug) : undefined;
+const expectedArticle = (payload: ClientPayload): ClientArticle | undefined => {
+  const picked = pickDailyArticle(payload.articles, getDateKey(payload.timeZone));
+  return picked ? payload.articles.find((article) => article.slug === picked.slug) : undefined;
 };
 
-const runScript = (data: ClientData, container: FakeElement) => {
+const runScript = (payload: ClientPayload, container: FakeElement) => {
+  container.setAttribute("data-random-featured-article", JSON.stringify(payload));
   const doc = createDocument(container);
   // eslint-disable-next-line no-new-func
-  new Function("document", "window", createClientScript(data))(doc.document, doc.window);
+  new Function("document", "window", createClientScript())(doc.document, doc.window);
   return doc;
 };
 
@@ -127,16 +137,15 @@ afterEach(() => {
 });
 
 describe("client featured article", () => {
-  it("renders only the text and full article link on load", () => {
+  it("reads candidates from the div and renders only text with a link on load", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
 
-    const data = makeData();
+    const payload = makePayload();
     const container = new FakeElement("div");
-    container.id = "random-featured-article";
-    runScript(data, container);
+    runScript(payload, container);
 
-    const expected = expectedArticle(data);
+    const expected = expectedArticle(payload);
     expect(expected).toBeDefined();
     expect(container.textContent).toContain(expected!.summary);
     expect(container.textContent).toContain("(Full article...)");
@@ -153,32 +162,30 @@ describe("client featured article", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
 
-    const data = makeData();
+    const payload = makePayload();
     const container = new FakeElement("div");
-    container.id = "random-featured-article";
-    const doc = runScript(data, container);
+    const doc = runScript(payload, container);
 
     const first = container.textContent;
-    expect(first).toContain(expectedArticle(data)!.summary);
+    expect(first).toContain(expectedArticle(payload)!.summary);
 
     vi.setSystemTime(new Date("2026-12-16T12:00:00Z"));
     doc.tickInterval();
 
     const second = container.textContent;
     expect(second).not.toBe(first);
-    expect(second).toContain(expectedArticle(data)!.summary);
+    expect(second).toContain(expectedArticle(payload)!.summary);
   });
 
   it("uses the configured timezone for the daily date", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-30T23:30:00Z"));
 
-    const london = makeData({ timeZone: "Europe/London" });
-    const utc = makeData({ timeZone: "UTC" });
+    const london = makePayload({ timeZone: "Europe/London" });
+    const utc = makePayload({ timeZone: "UTC" });
     expect(expectedArticle(london)?.summary).not.toBe(expectedArticle(utc)?.summary);
 
     const container = new FakeElement("div");
-    container.id = "random-featured-article";
     runScript(utc, container);
 
     expect(container.textContent).toContain(expectedArticle(utc)!.summary);
@@ -189,12 +196,11 @@ describe("client featured article", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
 
-    const data = makeData({ textOnly: false, showFullArticleLink: false });
+    const payload = makePayload({ textOnly: false, showFullArticleLink: false });
     const container = new FakeElement("div");
-    container.id = "random-featured-article";
-    runScript(data, container);
+    runScript(payload, container);
 
-    const expected = expectedArticle(data);
+    const expected = expectedArticle(payload);
     expect(container.textContent).toContain("Featured article");
     expect(container.textContent).toContain(expected!.title);
     expect(container.textContent).toContain(expected!.summary);
@@ -205,12 +211,11 @@ describe("client featured article", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
 
-    const data = makeData({ textOnly: true, showFullArticleLink: false });
+    const payload = makePayload({ textOnly: true, showFullArticleLink: false });
     const container = new FakeElement("div");
-    container.id = "random-featured-article";
-    runScript(data, container);
+    runScript(payload, container);
 
-    expect(container.textContent).toContain(expectedArticle(data)!.summary);
+    expect(container.textContent).toContain(expectedArticle(payload)!.summary);
     expect(container.textContent).not.toContain("Featured article");
     expect(findElements(container, "a")).toHaveLength(0);
   });
@@ -219,12 +224,42 @@ describe("client featured article", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
 
-    const data = makeData({ articles: [] });
+    const payload = makePayload({ articles: [] });
     const container = new FakeElement("div");
-    container.id = "random-featured-article";
-    runScript(data, container);
+    runScript(payload, container);
 
     expect(container.textContent).toContain("No featured article");
     expect(findElements(container, "a")).toHaveLength(0);
+  });
+
+  it("does not embed candidate data in the script", () => {
+    const script = createClientScript();
+
+    expect(script).not.toContain("First summary");
+    expect(script).not.toContain("notes/alpha");
+    expect(script).toContain("data-random-featured-article");
+  });
+
+  it("escapes text when rendering", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
+
+    const payload = makePayload({
+      textOnly: false,
+      showFullArticleLink: false,
+      articles: [
+        {
+          slug: "notes/xss",
+          title: "<script>alert(1)</script>",
+          summary: "<script>alert(2)</script>",
+          href: "./notes/xss",
+        },
+      ],
+    });
+    const container = new FakeElement("div");
+    runScript(payload, container);
+
+    expect(container.textContent).toContain("<script>alert(1)</script>");
+    expect(findElements(container, "script")).toHaveLength(0);
   });
 });

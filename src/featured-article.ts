@@ -114,7 +114,16 @@ const fileToQuartzData = (file: FilePath, directory: string): QuartzPluginData =
   } as unknown as QuartzPluginData;
 };
 
-export const getDiskArticles = (ctx: BuildCtx): QuartzPluginData[] =>
-  ctx.allFiles
+const diskArticleCache = new Map<string, QuartzPluginData[]>();
+
+export const getDiskArticles = (ctx: BuildCtx): QuartzPluginData[] => {
+  const directory = ctx.argv.directory;
+  const cached = diskArticleCache.get(directory);
+  if (cached) return cached;
+
+  const articles = ctx.allFiles
     .filter((file) => file.endsWith(".md"))
-    .map((file) => fileToQuartzData(file, ctx.argv.directory));
+    .map((file) => fileToQuartzData(file, directory));
+  diskArticleCache.set(directory, articles);
+  return articles;
+};

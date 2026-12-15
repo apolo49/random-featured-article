@@ -20,11 +20,10 @@ Quartz plugins are factory functions that return an object with a `name` and lif
    - This plugin only uses the transformer category. It does not add filters, emitters, page
      types, or layout components.
 
-The transformer replaces the first element whose ID matches `divId` with a loading
-placeholder and injects an inline client script containing that page's candidate articles and
-options. The script chooses and renders the article in the browser on page load, so the
-featured article changes without a rebuild. The plugin injects its styles through Quartz's
-inline CSS resource hook.
+The transformer configures the first element whose ID matches `divId` in place with a data
+payload and a noscript fallback, and provides a shared client script that chooses and
+renders the article in the browser after the DOM is ready, so the featured article changes
+without a rebuild. The plugin injects its styles through Quartz's inline CSS resource hook.
 
 ## Daily Selection
 
@@ -68,10 +67,11 @@ The template relies on `@quartz-community/types` for core Quartz types.
 - **Plugin Interfaces**: `QuartzTransformerPlugin`, `QuartzTransformerPluginInstance`,
   `TreeTransform`, `QuartzComponentProps`, and `QuartzPluginData`.
 - **Render-Time Hook**: `RandomFeaturedArticlePluginInstance` extends the Quartz transformer
-  instance with the optional `renderTransforms` hook used to inject the placeholder and
-  client script.
-- **Client Data**: `ClientData` and `ClientArticle` in `client.ts` carry the embedded candidate
-  list, timezone, display options, and per-article hrefs used by the browser script.
+  instance with the optional `renderTransforms` hook used to configure the div payload and
+  noscript fallback.
+- **Client Payload**: `ClientPayload` and `ClientArticle` in `client.ts` carry the candidate
+  list, timezone, display options, and per-article hrefs stored in the div's data attribute
+  and used by the browser script.
 
 ## Export Conventions
 
@@ -108,10 +108,11 @@ The template relies on `@quartz-community/types` for core Quartz types.
   - `version.ts`: Quartz version detection and the 5.0 vs 5.2 implementation choice.
   - `index.ts`: Main entry point.
   - `transformer.ts`: Quartz transformer with both the `htmlPlugins` and
-    `renderTransforms` implementations; injects the placeholder and client script.
+    `renderTransforms` implementations; configures the div data payload and noscript
+    fallback, and provides the client script resource.
   - `types.ts`: Public option/instance types.
-- `test/`: Unit tests for candidate filtering, password exclusion, placeholder/script
-  injection, client rendering and date changes, disk loading, version detection, date
+- `test/`: Unit tests for candidate filtering, password exclusion, div data payloads,
+  script injection, client rendering and date changes, disk loading, version detection, date
   boundaries, and daily selection.
 - `dist/`: Build output.
 - `package.json`: Manifest and dependencies.

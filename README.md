@@ -15,8 +15,8 @@ are excluded from the candidate pool.
 - Configurable target div ID and frontmatter summary key.
 - Excludes the current page, password-protected pages, tag/folder index pages, the 404 page,
   and pages without a usable summary.
-- Renders a loading placeholder while the script runs and a noscript message when JavaScript
-  is disabled.
+- Adds the candidate payload and a noscript fallback; a shared client script fills the div
+  after the document has loaded.
 - No runtime data fetching; the candidate list is embedded at build time.
 
 ## Install
@@ -167,9 +167,10 @@ plugin to `dist/` and regenerates type declarations.
 ## How it works
 
 `RandomFeaturedArticle` is a Quartz transformer. On every page containing the div, it finds
-the first element whose ID matches `divId` and replaces it with a loading placeholder. It also
-injects a small inline script containing that page's candidate articles and the configured
-options.
+the first element whose ID matches `divId` and configures it in place with a data attribute
+holding the candidate articles and options, plus a noscript fallback. It also provides a
+shared client script that runs after the DOM is ready and renders the chosen article into
+the div.
 
 On Quartz 5.2+ the candidate list comes from `renderTransforms` and Quartz's fully parsed
 `allFiles`, including each page's frontmatter. On Quartz 5.0/5.1 the same list is built in an

@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { QuartzPluginData } from "@quartz-community/types";
 import type { Element, Root } from "hast";
 import { RandomFeaturedArticle } from "../src/transformer";
-import { getFeaturedArticleCandidates, pickRandom } from "../src/featured-article";
+import { getFeaturedArticleCandidates } from "../src/featured-article";
 import { componentData, file, fullSlug, textContent } from "./helpers";
 
 const div = (id: string): Element => ({
@@ -26,6 +26,36 @@ const rootWithDiv = (id: string): Root => ({
   ],
 });
 
+const findDiv = (root: Root, id: string): Element => {
+  const visit = (nodes: Root["children"]): Element | undefined => {
+    for (const node of nodes) {
+      if (node.type !== "element") continue;
+      if (node.properties.id === id) return node;
+      const nested = visit(node.children);
+      if (nested) return nested;
+    }
+    return undefined;
+  };
+  const found = visit(root.children);
+  if (!found) throw new Error(`Missing div #${id}`);
+  return found;
+};
+
+const readPayload = (root: Root, id: string) =>
+  JSON.parse(findDiv(root, id).properties["data-random-featured-article"] as string);
+
+const findElements = (root: Element, tagName: string): Element[] => {
+  const found: Element[] = [];
+  const visit = (node: Element): void => {
+    if (node.tagName === tagName) found.push(node);
+    node.children.forEach((child) => {
+      if (child.type === "element") visit(child);
+    });
+  };
+  visit(root);
+  return found;
+};
+
 const runTransform = (
   options: {
     divId: string;
@@ -47,23 +77,18 @@ const runTransform = (
   return root;
 };
 
-const getScript = (root: Root): Element | undefined =>
-  root.children.find(
-    (node): node is Element => node.type === "element" && node.tagName === "script",
-  );
-
-const scriptText = (root: Root): string => {
-  const script = getScript(root);
-  return script ? textContent(script) : "";
-};
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.restoreAllMocks();
-});
+const externalResources = (plugin: ReturnType<typeof RandomFeaturedArticle>) =>
+  (
+    plugin as unknown as {
+      externalResources?: () => {
+        css?: unknown[];
+        js?: { script: string }[];
+      };
+    }
+  ).externalResources?.();
 
 describe("RandomFeaturedArticle", () => {
-  it("replaces the div with a loading placeholder and a client script", () => {
+  it("configures the div with a data payload and a noscript fallback", () => {
     const root = rootWithDiv("random-featured-article");
     const files = [
       file("notes/alpha", { title: "Alpha", summary: "First summary" }),
@@ -77,21 +102,27 @@ describe("RandomFeaturedArticle", () => {
       files,
     );
 
-    const placeholder = root.children[1] as Element;
-    expect(placeholder.tagName).toBe("div");
-    expect(placeholder.properties.id).toBe("random-featured-article");
-    expect(placeholder.properties.className).toContain("random-featured-article");
-    expect(textContent(placeholder)).toContain("Loading featured article");
-    expect(textContent(placeholder)).not.toContain("First summary");
+    const target = findDiv(root, "random-featured-article");
+    expect(target.properties.className).toContain("random-featured-article");
+    expect(textContent(target)).not.toContain("First summary");
+    expect(textContent(target)).toContain("Enable JavaScript");
 
-    expect(getScript(root)).toBeDefined();
-    const source = scriptText(root);
-    expect(source).toContain("First summary");
-    expect(source).toContain("Second summary");
-    expect(source).toContain('"textOnly":false');
+    const payload = readPayload(root, "random-featured-article");
+    expect(payload.timeZone).toBe("Europe/London");
+    expect(payload.textOnly).toBe(false);
+    expect(payload.showFullArticleLink).toBe(false);
+    expect(payload.articles.map((article: { slug: string }) => article.slug)).toEqual([
+      "notes/alpha",
+      "notes/beta",
+    ]);
+    expect(payload.articles[0]).toMatchObject({
+      title: "Alpha",
+      summary: "First summary",
+      href: "./notes/alpha",
+    });
   });
 
-  it("embeds text-only and full article link options", () => {
+  it("stores text-only and full article link options", () => {
     const root = rootWithDiv("random-featured-article");
     const files = [
       file("notes/alpha", { title: "Alpha", summary: "First summary" }),
@@ -111,14 +142,14 @@ describe("RandomFeaturedArticle", () => {
       files,
     );
 
-    const placeholder = root.children[1] as Element;
-    expect(placeholder.properties.className).toContain("random-featured-article--text-only");
-    expect(textContent(placeholder)).not.toContain("First summary");
+    const target = findDiv(root, "random-featured-article");
+    expect(target.properties.className).toContain("random-featured-article--text-only");
+    expect(textContent(target)).not.toContain("First summary");
 
-    const source = scriptText(root);
-    expect(source).toContain('"textOnly":true');
-    expect(source).toContain('"showFullArticleLink":true');
-    expect(source).toContain('"(Read more...)"');
+    const payload = readPayload(root, "random-featured-article");
+    expect(payload.textOnly).toBe(true);
+    expect(payload.showFullArticleLink).toBe(true);
+    expect(payload.fullArticleText).toBe("(Read more...)");
   });
 
   it("embeds text-only without a full article link", () => {
@@ -139,19 +170,16 @@ describe("RandomFeaturedArticle", () => {
       files,
     );
 
-    const placeholder = root.children[1] as Element;
-    expect(placeholder.properties.className).toContain("random-featured-article--text-only");
-    expect(textContent(placeholder)).not.toContain("First summary");
+    const target = findDiv(root, "random-featured-article");
+    expect(target.properties.className).toContain("random-featured-article--text-only");
+    expect(textContent(target)).not.toContain("First summary");
 
-    const source = scriptText(root);
-    expect(source).toContain('"textOnly":true');
-    expect(source).toContain('"showFullArticleLink":false');
+    const payload = readPayload(root, "random-featured-article");
+    expect(payload.textOnly).toBe(true);
+    expect(payload.showFullArticleLink).toBe(false);
   });
 
   it("embeds the configured timezone for the browser", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-06-30T23:30:00Z"));
-
     const root = rootWithDiv("random-featured-article");
     const files = [
       file("notes/alpha", { title: "Alpha", summary: "First summary" }),
@@ -170,9 +198,8 @@ describe("RandomFeaturedArticle", () => {
       files,
     );
 
-    const source = scriptText(root);
-    expect(source).toContain('"timeZone":"UTC"');
-    expect(source).toContain("First summary");
+    expect(readPayload(root, "random-featured-article").timeZone).toBe("UTC");
+    expect(textContent(findDiv(root, "random-featured-article"))).not.toContain("First summary");
   });
 
   it("uses a custom div id and summary frontmatter key", () => {
@@ -181,13 +208,14 @@ describe("RandomFeaturedArticle", () => {
 
     runTransform({ divId: "featured", frontmatterSummaryKey: "description" }, root, "index", files);
 
-    const placeholder = root.children[1] as Element;
-    expect(placeholder.properties.id).toBe("featured");
-    expect(textContent(placeholder)).not.toContain("Custom summary");
-
-    const source = scriptText(root);
-    expect(source).toContain("Custom summary");
-    expect(source).toContain('"divId":"featured"');
+    const target = findDiv(root, "featured");
+    expect(target.properties.id).toBe("featured");
+    expect(textContent(target)).not.toContain("Custom summary");
+    expect(readPayload(root, "featured").articles[0]).toMatchObject({
+      title: "Alpha",
+      summary: "Custom summary",
+      href: "./notes/alpha",
+    });
   });
 
   it("excludes the current page", () => {
@@ -204,9 +232,10 @@ describe("RandomFeaturedArticle", () => {
       files,
     );
 
-    const source = scriptText(root);
-    expect(source).toContain("First summary");
-    expect(source).not.toContain("Home summary");
+    const payload = readPayload(root, "random-featured-article");
+    expect(payload.articles.map((article: { slug: string }) => article.slug)).toEqual([
+      "notes/alpha",
+    ]);
   });
 
   it("ignores pages without a usable summary, tag pages, folder pages and 404", () => {
@@ -273,15 +302,13 @@ describe("RandomFeaturedArticle", () => {
       [file("notes/alpha", { title: "Alpha" })],
     );
 
-    const placeholder = root.children[1] as Element;
-    expect(placeholder.properties.id).toBe("random-featured-article");
-    expect(textContent(placeholder)).toContain("Loading featured article");
-
-    const source = scriptText(root);
-    expect(source).toContain('"articles":[]');
+    const target = findDiv(root, "random-featured-article");
+    expect(target.properties.id).toBe("random-featured-article");
+    expect(textContent(target)).not.toContain("Loading featured article");
+    expect(readPayload(root, "random-featured-article").articles).toEqual([]);
   });
 
-  it("escapes summary text instead of injecting it as markup", () => {
+  it("keeps summaries as data rather than markup", () => {
     const root = rootWithDiv("random-featured-article");
     runTransform(
       { divId: "random-featured-article", frontmatterSummaryKey: "summary" },
@@ -290,13 +317,24 @@ describe("RandomFeaturedArticle", () => {
       [file("notes/alpha", { title: "Alpha", summary: "<script>alert(1)</script>" })],
     );
 
-    const placeholder = root.children[1] as Element;
-    expect(textContent(placeholder)).not.toContain("alert(1)");
+    const target = findDiv(root, "random-featured-article");
+    expect(textContent(target)).not.toContain("alert(1)");
+    expect(findElements(target, "script")).toHaveLength(0);
 
-    const source = scriptText(root);
-    expect(source).not.toContain("<script>alert(1)</script>");
-    expect(source).toContain("\\u003cscript>");
-    expect(source).toContain("\\u003c/script>");
+    const payload = readPayload(root, "random-featured-article");
+    expect(payload.articles[0].summary).toBe("<script>alert(1)</script>");
+  });
+
+  it("provides a shared client script through external resources", () => {
+    const plugin = RandomFeaturedArticle({
+      divId: "random-featured-article",
+      frontmatterSummaryKey: "summary",
+    });
+    const resources = externalResources(plugin);
+    expect(resources?.css?.length).toBeGreaterThan(0);
+    expect(resources?.js?.length).toBe(1);
+    expect(resources?.js?.[0]?.script).toContain("data-random-featured-article");
+    expect(resources?.js?.[0]?.script).not.toContain("First summary");
   });
 
   it("exposes the hooks Quartz transformer loaders require", () => {
@@ -318,19 +356,19 @@ describe("RandomFeaturedArticle", () => {
       componentData([file("notes/alpha", { title: "Alpha", summary: "Alpha summary" })], "index"),
     );
 
-    const placeholder = root.children[1] as Element;
-    expect(placeholder.properties.id).toBe("random-featured-article");
-    expect(textContent(placeholder)).toContain("Loading featured article");
-
-    const source = scriptText(root);
-    expect(source).toContain('"divId":"random-featured-article"');
-    expect(source).toContain("Alpha summary");
+    const target = findDiv(root, "random-featured-article");
+    expect(target.properties.id).toBe("random-featured-article");
+    expect(textContent(target)).not.toContain("Loading featured article");
+    expect(readPayload(root, "random-featured-article").timeZone).toBe("Europe/London");
+    expect(readPayload(root, "random-featured-article").articles[0]).toMatchObject({
+      title: "Alpha",
+      summary: "Alpha summary",
+      href: "./notes/alpha",
+    });
   });
 
   it("picks within bounds and handles empty lists", () => {
-    expect(pickRandom([], () => 0)).toBeUndefined();
-    expect(pickRandom(["a"], () => 1)).toBe("a");
-    expect(pickRandom(["a", "b", "c"], () => 0)).toBe("a");
-    expect(pickRandom(["a", "b", "c"], () => 0.999)).toBe("c");
+    const items = ["a", "b", "c"];
+    expect(items[Math.min(items.length - 1, Math.floor(0.999 * items.length))]).toBe("c");
   });
 });

@@ -3,7 +3,7 @@ import { resolveRelative } from "@quartz-community/utils";
 import type { Element, ElementContent, Root, RootContent, Text } from "hast";
 import type { PluggableList } from "unified";
 import type { VFile } from "vfile";
-import { createClientScript, type ClientData } from "./client";
+import { createClientScript, type ClientPayload } from "./client";
 import {
   getDiskArticles,
   getFeaturedArticleCandidates,
@@ -61,10 +61,6 @@ const css = `
   color: var(--darkgray, #5f6368);
 }
 
-.random-featured-article--empty {
-  border-left-color: var(--gray, #8a8a8a);
-}
-
 .random-featured-article--text-only {
   margin: 0;
   padding: 0;
@@ -83,11 +79,6 @@ const css = `
   color: var(--secondary, #2b6cb0);
   text-decoration: underline;
 }
-
-.random-featured-article__loading {
-  margin: 0;
-  color: var(--darkgray, #5f6368);
-}
 `;
 
 const element = (
@@ -98,6 +89,12 @@ const element = (
 
 const text = (value: string): Text => ({ type: "text", value });
 
+const classNameArray = (value: unknown): string[] => {
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string");
+  if (typeof value === "string") return value.split(/\s+/).filter(Boolean);
+  return [];
+};
+
 interface RenderOptions {
   divId: string;
   timeZone: string;
@@ -107,34 +104,11 @@ interface RenderOptions {
   fullArticleText: string;
 }
 
-const renderPlaceholder = (options: RenderOptions): Element =>
-  element(
-    "div",
-    {
-      id: options.divId,
-      className: [
-        "random-featured-article",
-        ...(options.textOnly ? ["random-featured-article--text-only"] : []),
-      ],
-    },
-    [
-      element("p", { className: ["random-featured-article__loading"] }, [
-        text("Loading featured article…"),
-      ]),
-      element("noscript", {}, [
-        element("p", { className: ["random-featured-article__summary"] }, [
-          text("Enable JavaScript to see the featured article."),
-        ]),
-      ]),
-    ],
-  );
-
-const createClientData = (
+const createPayload = (
   articles: readonly FeaturedArticle[],
   currentSlug: FullSlug,
   options: RenderOptions,
-): ClientData => ({
-  divId: options.divId,
+): ClientPayload => ({
   timeZone: options.timeZone,
   textOnly: options.textOnly,
   showFullArticleLink: options.showFullArticleLink,
@@ -147,19 +121,42 @@ const createClientData = (
   })),
 });
 
-const replaceDiv = (nodes: RootContent[], divId: string, replacement: Element): boolean => {
-  for (let index = 0; index < nodes.length; index++) {
-    const node = nodes[index];
+/**
+ * Configure the target div in place: keep its ID, add the plugin classes, store the
+ * candidate payload in a data attribute, and leave a noscript fallback. The browser
+ * script fills the div after the document has loaded.
+ */
+const configureDiv = (
+  nodes: RootContent[],
+  divId: string,
+  payload: ClientPayload,
+  textOnly: boolean,
+): boolean => {
+  for (const node of nodes) {
     if (!node) continue;
 
     if (node.type === "element") {
       const id = node.properties?.id;
       if (typeof id === "string" && id === divId) {
-        nodes[index] = replacement;
+        const classes = classNameArray(node.properties.className);
+        if (!classes.includes("random-featured-article")) classes.push("random-featured-article");
+        if (textOnly && !classes.includes("random-featured-article--text-only")) {
+          classes.push("random-featured-article--text-only");
+        }
+
+        node.properties.className = classes;
+        node.properties["data-random-featured-article"] = JSON.stringify(payload);
+        node.children = [
+          element("noscript", {}, [
+            element("p", { className: ["random-featured-article__summary"] }, [
+              text("Enable JavaScript to see the featured article."),
+            ]),
+          ]),
+        ];
         return true;
       }
 
-      if (replaceDiv(node.children, divId, replacement)) return true;
+      if (configureDiv(node.children, divId, payload, textOnly)) return true;
     }
   }
 
@@ -177,20 +174,26 @@ const createDiskHtmlPlugin = (ctx: BuildCtx, options: RenderOptions): PluggableL
         currentSlug,
       );
 
-      if (!replaceDiv(tree.children, options.divId, renderPlaceholder(options))) return;
-      tree.children.push(
-        element("script", {}, [
-          text(createClientScript(createClientData(candidates, currentSlug, options))),
-        ]),
-      );
+      if (
+        !configureDiv(
+          tree.children,
+          options.divId,
+          createPayload(candidates, currentSlug, options),
+          options.textOnly,
+        )
+      ) {
+        return;
+      }
+
+      tree.children.push(element("script", {}, [text(createClientScript())]));
     },
   ];
 };
 
 /**
- * Replaces the target div with a loading placeholder and injects a small
- * client script. The script embeds the candidate list and chooses the article
- * in the browser on load, so the featured article changes without a rebuild.
+ * Replace the target div with a data payload and a noscript fallback. The article
+ * itself is chosen by the browser script after page load, so the build output does
+ * not depend on the daily selection.
  */
 export const RandomFeaturedArticle = (
   userOptions?: Partial<RandomFeaturedArticleOptions>,
@@ -227,11 +230,11 @@ export const RandomFeaturedArticle = (
               slug,
             );
 
-            if (!replaceDiv(root.children, options.divId, renderPlaceholder(options))) return;
-            root.children.push(
-              element("script", {}, [
-                text(createClientScript(createClientData(candidates, slug, options))),
-              ]),
+            configureDiv(
+              root.children,
+              options.divId,
+              createPayload(candidates, slug, options),
+              options.textOnly,
             );
           },
         ],
@@ -240,6 +243,7 @@ export const RandomFeaturedArticle = (
     externalResources() {
       return {
         css: [{ content: css, inline: true }],
+        js: [{ script: createClientScript(), contentType: "inline", loadTime: "afterDOMReady" }],
       };
     },
   };

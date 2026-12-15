@@ -5,8 +5,7 @@ export interface ClientArticle {
   href: string;
 }
 
-export interface ClientData {
-  divId: string;
+export interface ClientPayload {
   timeZone: string;
   textOnly: boolean;
   showFullArticleLink: boolean;
@@ -14,24 +13,21 @@ export interface ClientData {
   articles: ClientArticle[];
 }
 
-/**
- * Build the browser-side script that chooses the article on page load. The
- * candidate list is embedded at build time so the site can stay static; the
- * date itself is read in the browser in the configured timezone.
- */
-export const createClientScript = (data: ClientData): string => {
-  const serialized = JSON.stringify(data)
-    .replace(/</g, "\\u003c")
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
+const EPOCH = "2020-01-01";
+const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
+/**
+ * Return the browser script that renders the featured article. The candidate
+ * list and display options live in a data attribute on the target div, so the
+ * script is generic and can be shared by every page.
+ */
+export const createClientScript = (): string => {
   return `(function () {
   "use strict";
 
-  var data = ${serialized};
-  var EPOCH = "2020-01-01";
-  var DATE_PATTERN = /^(\\d{4})-(\\d{2})-(\\d{2})$/;
-  var currentDate = null;
+  var EPOCH = ${JSON.stringify(EPOCH)};
+  var DATE_PATTERN = new RegExp(${JSON.stringify(DATE_PATTERN.source)});
+  var renderedDates = new Map();
 
   function hashString(value) {
     var hash = 2166136261;
@@ -108,84 +104,91 @@ export const createClientScript = (data: ClientData): string => {
     return index;
   }
 
+  function parsePayload(container) {
+    var raw = container.getAttribute("data-random-featured-article");
+    if (!raw) return undefined;
+
+    try {
+      var payload = JSON.parse(raw);
+      if (
+        !payload ||
+        !Array.isArray(payload.articles) ||
+        typeof payload.timeZone !== "string"
+      ) {
+        return undefined;
+      }
+      return payload;
+    } catch {
+      return undefined;
+    }
+  }
+
   function element(tagName, className) {
     var node = document.createElement(tagName);
     if (className) node.className = className;
     return node;
   }
 
-  function renderArticle(article) {
-    var container = document.getElementById(data.divId);
-    if (!container) return;
-
-    var wrapper = element("div", "random-featured-article");
-    if (data.textOnly) wrapper.className += " random-featured-article--text-only";
-
-    var text = element(
-      "p",
-      data.textOnly ? "random-featured-article__text" : "random-featured-article__summary",
-    );
-    text.appendChild(document.createTextNode(article.summary));
-
-    if (data.showFullArticleLink) {
-      text.appendChild(document.createTextNode(" "));
-      var fullLink = element("a");
-      fullLink.href = article.href;
-      fullLink.textContent = data.fullArticleText;
-      text.appendChild(fullLink);
-    }
-
-    if (data.textOnly) {
-      wrapper.appendChild(text);
-    } else {
-      var label = element("p", "random-featured-article__label");
-      label.textContent = "Featured article";
-      wrapper.appendChild(label);
-
-      var title = element("p", "random-featured-article__title");
-      var titleLink = element("a");
-      titleLink.href = article.href;
-      titleLink.textContent = article.title;
-      title.appendChild(titleLink);
-      wrapper.appendChild(title);
-
-      wrapper.appendChild(text);
-    }
-
-    container.replaceChildren(wrapper);
-  }
-
-  function renderFallback() {
-    var container = document.getElementById(data.divId);
-    if (!container) return;
-
-    var wrapper = element("div", "random-featured-article random-featured-article--empty");
-    var message = element("p", "random-featured-article__summary");
-    message.textContent =
-      "No featured article is available. Add a summary to at least one article.";
-    wrapper.appendChild(message);
-    container.replaceChildren(wrapper);
-  }
-
-  function pick() {
-    var dateKey = getDateKey(data.timeZone);
-    if (dateKey === currentDate) return;
-
-    currentDate = dateKey;
-
-    if (data.articles.length === 0) {
-      renderFallback();
+  function render(container, payload) {
+    if (!payload || payload.articles.length === 0) {
+      container.textContent = "No featured article is available. Add a summary to at least one article.";
       return;
     }
 
-    var article = data.articles[dailyIndex(dateKey, data.articles.length)];
-    if (article) renderArticle(article);
-    else renderFallback();
+    var article = payload.articles[dailyIndex(getDateKey(payload.timeZone), payload.articles.length)];
+    if (!article) {
+      container.textContent = "No featured article is available. Add a summary to at least one article.";
+      return;
+    }
+
+    container.replaceChildren();
+
+    if (payload.textOnly) {
+      var text = element("p", "random-featured-article__text");
+      text.appendChild(document.createTextNode(article.summary));
+
+      if (payload.showFullArticleLink) {
+        text.appendChild(document.createTextNode(" "));
+        var fullLink = element("a");
+        fullLink.href = article.href;
+        fullLink.textContent = payload.fullArticleText;
+        text.appendChild(fullLink);
+      }
+
+      container.appendChild(text);
+      return;
+    }
+
+    var label = element("p", "random-featured-article__label");
+    label.textContent = "Featured article";
+    container.appendChild(label);
+
+    var title = element("p", "random-featured-article__title");
+    var titleLink = element("a");
+    titleLink.href = article.href;
+    titleLink.textContent = article.title;
+    title.appendChild(titleLink);
+    container.appendChild(title);
+
+    var summary = element("p", "random-featured-article__summary");
+    summary.appendChild(document.createTextNode(article.summary));
+    container.appendChild(summary);
+  }
+
+  function renderAll() {
+    var containers = document.querySelectorAll("[data-random-featured-article]");
+    for (var index = 0; index < containers.length; index++) {
+      var payload = parsePayload(containers[index]);
+      if (payload) {
+        renderedDates.set(containers[index], getDateKey(payload.timeZone));
+        render(containers[index], payload);
+      }
+    }
   }
 
   function init() {
-    currentDate = null;
-    pick();
+    renderedDates.clear();
+    renderAll();
   }
 
   if (document.readyState === "loading") {
@@ -194,10 +197,21 @@ export const createClientScript = (data: ClientData): string => {
     init();
   }
 
+  document.addEventListener("nav", init);
+  document.addEventListener("render", init);
+
   window.setInterval(function () {
-    var dateKey = getDateKey(data.timeZone);
-    if (dateKey !== currentDate) pick();
+    var containers = document.querySelectorAll("[data-random-featured-article]");
+    for (var index = 0; index < containers.length; index++) {
+      var payload = parsePayload(containers[index]);
+      if (!payload) continue;
+
+      var dateKey = getDateKey(payload.timeZone);
+      if (renderedDates.get(containers[index]) !== dateKey) {
+        renderedDates.set(containers[index], dateKey);
+        render(containers[index], payload);
+      }
+    }
   }, 60000);
-})();
-`;
+})();`;
 };
