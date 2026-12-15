@@ -107,6 +107,33 @@ describe("RandomFeaturedArticle on Quartz 5.0", () => {
 
     expect(textContent(tree.children[1])).toContain("No featured article");
   });
+
+  it("honours a custom div id and summary key", () => {
+    const root = makeSite("5.0.0");
+    writeFileSync(
+      join(root, "content", "notes", "alpha.md"),
+      "---\ntitle: Alpha\ndescription: Custom summary\n---\n# Alpha\n",
+    );
+    writeFileSync(
+      join(root, "content", "notes", "beta.md"),
+      "---\ntitle: Beta\ndescription: Another custom summary\n---\n# Beta\n",
+    );
+    const ctx = makeCtx(root);
+    const plugin = RandomFeaturedArticle({
+      divId: "featured",
+      frontmatterSummaryKey: "description",
+    });
+    const plugins = plugin.htmlPlugins?.(ctx) ?? [];
+    expect(plugins).toHaveLength(1);
+    const transformer = (plugins[0] as () => (tree: Root, file: VFile) => void)();
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+    const tree = rootWithDiv("featured");
+    transformer(tree, { data: { slug: "index" } } as VFile);
+    random.mockRestore();
+
+    expect(tree.children[1]).toMatchObject({ properties: { id: "featured" } });
+    expect(textContent(tree.children[1])).toContain("Custom summary");
+  });
 });
 
 describe("Quartz version detection", () => {
@@ -147,5 +174,27 @@ describe("Quartz version detection", () => {
     const ctx = makeCtx(root);
     expect(detectQuartzVersion(ctx)).toBe("5.2.0");
     expect(supportsRenderTransforms(ctx)).toBe(true);
+  });
+
+  it("falls back to htmlPlugins when the version cannot be detected", () => {
+    const root = mkdtempSync(join(tmpdir(), "random-featured-article-"));
+    roots.push(root);
+    mkdirSync(join(root, "content", "notes"), { recursive: true });
+    writeFileSync(join(root, "content", "index.md"), '<div id="random-featured-article"></div>\n');
+    writeFileSync(
+      join(root, "content", "notes", "alpha.md"),
+      "---\ntitle: Alpha\nsummary: Alpha summary\n---\n# Alpha\n",
+    );
+    writeFileSync(join(root, "content", "notes", "beta.md"), "---\ntitle: Beta\n---\n# Beta\n");
+
+    const ctx = makeCtx(root);
+    expect(detectQuartzVersion(ctx)).toBeUndefined();
+    expect(supportsRenderTransforms(ctx)).toBe(false);
+
+    const plugin = RandomFeaturedArticle({
+      divId: "random-featured-article",
+      frontmatterSummaryKey: "summary",
+    });
+    expect(plugin.htmlPlugins?.(ctx)).toHaveLength(1);
   });
 });

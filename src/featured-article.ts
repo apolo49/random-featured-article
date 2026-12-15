@@ -112,21 +112,7 @@ const fileToQuartzData = (file: FilePath, directory: string): QuartzPluginData =
   } as unknown as QuartzPluginData;
 };
 
-const articleCache = new WeakMap<BuildCtx, QuartzPluginData[]>();
-
-/**
- * Quartz 5.0 passes only file paths (not parsed frontmatter) to transformers.
- * Read the markdown corpus from disk so the plugin can still choose from every
- * article. Quartz 5.1+ passes full `QuartzPluginData` objects through the
- * render-time transform instead.
- */
-export const getDiskArticles = (ctx: BuildCtx): QuartzPluginData[] => {
-  const cached = articleCache.get(ctx);
-  if (cached) return cached;
-
-  const articles = ctx.allFiles
+export const getDiskArticles = (ctx: BuildCtx): QuartzPluginData[] =>
+  ctx.allFiles
     .filter((file) => file.endsWith(".md"))
     .map((file) => fileToQuartzData(file, ctx.argv.directory));
-  articleCache.set(ctx, articles);
-  return articles;
-};

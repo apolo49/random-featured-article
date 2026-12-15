@@ -5197,14 +5197,7 @@ var fileToQuartzData = (file, directory) => {
     filePath: absolute
   };
 };
-var articleCache = /* @__PURE__ */ new WeakMap();
-var getDiskArticles = (ctx) => {
-  const cached = articleCache.get(ctx);
-  if (cached) return cached;
-  const articles = ctx.allFiles.filter((file) => file.endsWith(".md")).map((file) => fileToQuartzData(file, ctx.argv.directory));
-  articleCache.set(ctx, articles);
-  return articles;
-};
+var getDiskArticles = (ctx) => ctx.allFiles.filter((file) => file.endsWith(".md")).map((file) => fileToQuartzData(file, ctx.argv.directory));
 var parseSemver = (version) => {
   if (!version) return void 0;
   const match = version.trim().replace(/^v/i, "").match(/^(\d+)\.(\d+)\.(\d+)/);
