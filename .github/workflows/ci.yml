@@ -14,12 +14,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
-      - run: npm run typecheck --if-present
-      - run: npm run lint --if-present
-      - run: npm run format --if-present
-      - run: npm run test --if-present
-      - run: npm run build
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: bun install
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run format
+      - run: bun run test
+      - run: bun run build
       - name: Verify dist externals
         run: |
           node -e "

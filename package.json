@@ -13,9 +13,9 @@
   "keywords": [
     "quartz",
     "quartz-plugin",
-    "plugin-template",
-    "remark",
-    "rehype",
+    "transformer",
+    "featured-article",
+    "random",
     "mdast",
     "hast"
   ],
@@ -43,12 +43,13 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "lint": "eslint . --max-warnings=0",
-    "format": "prettier . --check",
+    "format": "prettier --check src test package.json tsconfig.json tsconfig.build.json tsup.config.ts vitest.config.ts types/globals.d.ts .eslintrc.json",
+    "format:fix": "prettier --write src test package.json tsconfig.json tsconfig.build.json tsup.config.ts vitest.config.ts types/globals.d.ts .eslintrc.json",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm run lint && npm run format && npm run test",
-    "release": "npm run build && changeset publish",
-    "prepublishOnly": "npm run build"
+    "check": "bun run typecheck && bun run lint && bun run format && bun run test",
+    "release": "bun run build && changeset publish",
+    "prepublishOnly": "bun run build"
   },
   "peerDependencies": {
     "vfile": "^6.0.3"

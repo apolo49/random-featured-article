@@ -176,6 +176,28 @@ describe("RandomFeaturedArticle", () => {
     expect(hasScriptElement(article)).toBe(false);
   });
 
+  it("exposes the hooks Quartz transformer loaders require", () => {
+    const plugin = RandomFeaturedArticle();
+    expect(typeof plugin.markdownPlugins).toBe("function");
+    expect(typeof plugin.htmlPlugins).toBe("function");
+    expect(typeof plugin.renderTransforms).toBe("function");
+  });
+
+  it("uses the configured defaults when no options are passed", () => {
+    const root = rootWithDiv("random-featured-article");
+    const plugin = RandomFeaturedArticle();
+    const transform = plugin.renderTransforms({} as never).after?.[0];
+    if (!transform) throw new Error("Expected a render-time transform");
+
+    transform(
+      root,
+      fullSlug("index"),
+      componentData([file("notes/alpha", { title: "Alpha", summary: "Alpha summary" })], "index"),
+    );
+
+    expect(textContent(root.children[1])).toContain("Alpha summary");
+  });
+
   it("picks within bounds and handles empty lists", () => {
     expect(pickRandom([], () => 0)).toBeUndefined();
     expect(pickRandom(["a"], () => 1)).toBe("a");

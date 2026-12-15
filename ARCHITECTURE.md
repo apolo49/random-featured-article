@@ -1,30 +1,32 @@
 # Architecture Reference
 
-Machine-readable architecture overview for the Quartz community plugin template.
+Architecture overview for the Random Featured Article Quartz plugin.
 
 ## Plugin Lifecycle
 
 Quartz plugins are factory functions that return an object with a `name` and lifecycle hooks.
 
-1. **Loading**: Quartz imports the plugin from the `externalPlugins` list in `quartz.config.ts`.
-2. **Initialization**: The factory function is called with user-provided options.
+1. **Loading**: Quartz imports the plugin from the plugin list in `quartz.config.yaml`.
+2. **Initialization**: The factory function is called with user options.
 3. **Build Integration**:
-   - **Transformers**: Run during the `transform` phase (remark/rehype).
-   - **Filters**: Run after transformation to prune the content list.
-   - **Emitters**: Run during the `emit` phase to generate files.
-   - **Page Types**: Run to generate virtual pages or custom routes.
-   - **Components**: Rendered during the HTML generation phase.
+   - **Transformers**: Run during the `transform` phase (remark/rehype) and again at render time
+     through `renderTransforms` (Quartz 5.2+).
+   - This plugin only uses the transformer category. It does not add filters, emitters, page
+     types, or layout components.
+
+The transformer's `renderTransforms` hook runs after the page content tree is complete and with
+access to every published page (`componentData.allFiles`), which is what makes selecting from
+the full corpus possible.
 
 ## Build System
 
-The template uses `tsup` for bundling and declaration output.
+The plugin uses `tsup` for bundling and declaration output.
 
-- **Inline Scripts**: Files ending in `.inline.ts` are bundled as raw strings for client-side injection.
-- **Styles**: `.scss` files are compiled to CSS strings and attached to components via `Component.css`.
 - **Entry Points**:
   - `index.ts`: Main plugin exports.
   - `types.ts`: Shared type definitions.
-  - `components/index.ts`: UI component exports.
+- **Styling**: CSS is supplied through the transformer's `externalResources` hook as an inline
+  resource, so no separate stylesheet or client script is needed.
 
 ## Type System
 
@@ -32,7 +34,10 @@ The template relies on `@quartz-community/types` for core Quartz types.
 
 - **Branded Types**: `FullSlug` and `FilePath` are used for path safety.
 - **vfile DataMap**: Augmented with `QuartzPluginData` for plugin-specific metadata.
-- **Plugin Interfaces**: `QuartzTransformerPlugin`, `QuartzFilterPlugin`, `QuartzEmitterPlugin`, `QuartzPageTypePlugin`, `QuartzComponentConstructor`.
+- **Plugin Interfaces**: `QuartzTransformerPlugin`, `QuartzTransformerPluginInstance`,
+  `TreeTransform`, `QuartzComponentProps`, and `QuartzPluginData`.
+- **Render-Time Hook**: `RandomFeaturedArticlePluginInstance` extends the Quartz transformer
+  instance with the optional `renderTransforms` hook used to inject the article.
 
 ## Export Conventions
 
@@ -49,7 +54,8 @@ The template relies on `@quartz-community/types` for core Quartz types.
 ## Testing Infrastructure
 
 - **vitest**: Test runner.
-- **test helpers**: Mock `BuildCtx` and `ProcessedContent` for plugin testing.
+- **test helpers**: Build small HAST trees and mocked `QuartzComponentProps` values to exercise
+  the render-time transform without a full Quartz build.
 
 ## CI/CD Pipeline
 
@@ -58,16 +64,11 @@ The template relies on `@quartz-community/types` for core Quartz types.
 ## Directory Structure
 
 - `src/`: Source code.
-  - `components/`: UI components.
-    - `scripts/`: Client-side scripts (`.inline.ts`).
-    - `styles/`: Component styles (`.scss`).
-  - `i18n/`: Internationalization.
-  - `util/`: Utility functions.
+  - `featured-article.ts`: Candidate filtering, random selection, and article data types.
   - `index.ts`: Main entry point.
-  - `types.ts`: Type definitions.
-  - `transformer.ts`: Transformer implementation.
-  - `filter.ts`: Filter implementation.
-  - `emitter.ts`: Emitter implementation.
+  - `transformer.ts`: Quartz transformer with the render-time div replacement.
+  - `types.ts`: Public option/instance types.
+- `test/`: Unit tests for candidate filtering, rendering, and fallback behavior.
 - `dist/`: Build output.
 - `package.json`: Manifest and dependencies.
 - `tsup.config.ts`: Build configuration.

@@ -19,11 +19,14 @@ jobs:
         with:
           node-version: 22
           registry-url: "https://registry.npmjs.org"
-      - run: npm install
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: bun install
       - name: Create Release PR or Publish
         uses: changesets/action@v1
         with:
-          publish: npm run release
+          publish: bun run release
           title: "chore: version package"
           commit: "chore: version package"
         env:

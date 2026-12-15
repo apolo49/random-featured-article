@@ -6,10 +6,6 @@ export interface FeaturedArticle {
   summary: string;
 }
 
-export interface FeaturedArticleOptions {
-  frontmatterSummaryKey: string;
-}
-
 const EXCLUDED_SLUG_PREFIXES = ["tags/", "tag/", "folders/", "folder/"];
 const EXCLUDED_SLUGS = new Set(["404", "tags", "tag", "folders", "folder"]);
 

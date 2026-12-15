@@ -1,322 +1,124 @@
-# Quartz Community Plugin Template
+# Random Featured Article
 
-Production-ready template for building, testing, and publishing Quartz community plugins. It mirrors
-Quartz's native plugin patterns and uses a factory-function API similar to Astro integrations:
-plugins are created by functions that return objects with `name` and lifecycle hooks.
+A Quartz v5 plugin that adds a randomly chosen article to a div with a configured ID. It is
+designed for the kind of "featured article" panel on the English Wikipedia index page: one
+article, its title, a link, and a frontmatter summary, picked at random on each build.
 
-## Highlights
+Each candidate article must include a summary in its frontmatter.
 
-- ✅ Quartz-compatible transformer/filter/emitter examples
-- ✅ TypeScript-first with exported types for consumers
-- ✅ `tsup` bundling + declaration output
-- ✅ Pre-built `dist/` ships in the repo — instant installation for users
-- ✅ Vitest testing setup with example tests
-- ✅ Linting/formatting with ESLint + Prettier
-- ✅ CI workflow for checks and npm publishing
-- ✅ Demonstrates CSS/JS resource injection and remark/rehype usage
+## Features
 
-## Getting started
+- Server-rendered during the Quartz build, so the article is present in the raw HTML and works
+  without JavaScript.
+- Configurable target div ID and frontmatter summary key.
+- Excludes the current page, tag/folder index pages, the 404 page, and pages without a usable
+  summary.
+- Renders a clear fallback message when no article has a summary.
+- No client-side JavaScript or runtime data fetching.
 
-```bash
-npm install
-npm run build
-```
-
-> [!important]
-> After building, the `dist/` directory should be committed to the repository. It is not gitignored, as Quartz uses it for pre-built distribution.
-
-## Build and Distribution
-
-The template is configured to bundle all dependencies by default via `noExternal: [/.*/]` in `tsup.config.ts`. This ensures that users don't need to install any dependencies when using your plugin.
-
-- **Singleton Externals**: Certain packages (`preact`, `vfile`, `unified`, `@jackyzha0/quartz`) are kept external to ensure only one instance of them exists across all plugins.
-- **Native Dependencies**: If your plugin uses native dependencies (like `sharp`, `@napi-rs/simple-git`, etc.), you must exclude them from bundling. Use a regex pattern in `noExternal` to exclude them, for example: `noExternal: [/^(?!sharp)/]`.
-- **CI Verification**: The included CI workflow verifies that `dist/` is up to date on every push.
-
-## Usage in Quartz
-
-Install your plugin into a Quartz v5 site:
+## Install
 
 ```bash
-npx quartz plugin add github:quartz-community/plugin-template
+npx quartz plugin add github:apolo49/random-featured-article
 ```
 
-Then register it in `quartz.config.yaml`:
+Or add the package to your Quartz project and reference it in `quartz.config.yaml`.
+
+## Usage
+
+### 1. Add the div to your page
+
+For the index page, add the div to `content/index.md` (or use any other ID you configure):
+
+```md
+---
+title: Home
+---
+
+# Welcome
+
+<div id="random-featured-article"></div>
+```
+
+The plugin replaces the first element with that ID. If the div is not present, the plugin does
+nothing.
+
+### 2. Configure the plugin
+
+The defaults already use `random-featured-article` and the `summary` frontmatter key, so a bare
+plugin entry works:
 
 ```yaml
 plugins:
-  - source: github:quartz-community/plugin-template
+  - source: github:apolo49/random-featured-article
     enabled: true
-    options:
-      highlightToken: "=="
+    order: 60
 ```
 
-If you need to use the plugin in `quartz.ts` for advanced overrides:
-
-```ts
-import * as ExternalPlugin from "./.quartz/plugins";
-
-export default {
-  plugins: {
-    transformers: [ExternalPlugin.ExampleTransformer({ highlightToken: "==" })],
-  },
-};
-```
-
-## Plugin factory pattern (Astro-style)
-
-Quartz plugins are factory functions that return an object with a `name` and hook implementations.
-This mirrors Astro's integration pattern (a function returning an object of hooks), which makes
-composition and configuration explicit and predictable.
-
-```ts
-import type { QuartzTransformerPlugin } from "@quartz-community/types";
-
-export const MyTransformer: QuartzTransformerPlugin<{ enabled: boolean }> = (opts) => {
-  return {
-    name: "MyTransformer",
-    markdownPlugins() {
-      return [];
-    },
-  };
-};
-```
-
-## Examples included
-
-### Transformer
-
-`ExampleTransformer` shows how to:
-
-- apply a custom remark plugin
-- run a rehype plugin
-- inject CSS/JS resources
-- perform a text transform hook
-
-```ts
-import { ExampleTransformer } from "@quartz-community/plugin-template";
-
-ExampleTransformer({
-  highlightToken: "==",
-  headingClass: "example-plugin-heading",
-  enableGfm: true,
-  addHeadingSlugs: true,
-});
-```
-
-The transformer uses a custom remark plugin to convert `==highlight==` into bold text and a rehype
-plugin to attach a class to all headings. It also injects a small inline CSS/JS snippet.
-
-### Filter
-
-`ExampleFilter` demonstrates frontmatter-driven filtering:
-
-```ts
-ExampleFilter({
-  allowDrafts: false,
-  excludeTags: ["private", "wip"],
-  excludePathPrefixes: ["_drafts/", "_private/"],
-});
-```
-
-### Emitter
-
-`ExampleEmitter` emits a JSON manifest of all pages:
-
-```ts
-ExampleEmitter({
-  manifestSlug: "plugin-manifest",
-  includeFrontmatter: true,
-  metadata: { project: "My Garden" },
-  transformManifest: (json) => json.replace("My Garden", "Quartz"),
-});
-```
-
-## API reference
-
-### `ExampleTransformer(options)`
-
-| Option            | Type      | Default                    | Description                   |
-| ----------------- | --------- | -------------------------- | ----------------------------- |
-| `highlightToken`  | `string`  | `"=="`                     | Token used to highlight text. |
-| `headingClass`    | `string`  | `"example-plugin-heading"` | Class added to headings.      |
-| `enableGfm`       | `boolean` | `true`                     | Enables `remark-gfm`.         |
-| `addHeadingSlugs` | `boolean` | `true`                     | Adds heading ids.             |
-
-### `ExampleFilter(options)`
-
-| Option                | Type       | Default                     | Description               |
-| --------------------- | ---------- | --------------------------- | ------------------------- |
-| `allowDrafts`         | `boolean`  | `false`                     | Publish draft pages.      |
-| `excludeTags`         | `string[]` | `["private"]`               | Tags to exclude.          |
-| `excludePathPrefixes` | `string[]` | `["_drafts/", "_private/"]` | Path prefixes to exclude. |
-
-### `ExampleEmitter(options)`
-
-| Option                | Type                       | Default                                   | Description                               |
-| --------------------- | -------------------------- | ----------------------------------------- | ----------------------------------------- |
-| `manifestSlug`        | `string`                   | `"plugin-manifest"`                       | Output filename (without extension).      |
-| `includeFrontmatter`  | `boolean`                  | `true`                                    | Include frontmatter in output.            |
-| `metadata`            | `Record<string, unknown>`  | `{ generator: "Quartz Plugin Template" }` | Extra metadata in manifest.               |
-| `transformManifest`   | `(json: string) => string` | `undefined`                               | Custom transformer for emitted JSON.      |
-| `manifestScriptClass` | `string`                   | `undefined`                               | Optional CSS class if rendered into HTML. |
-
-## Testing
-
-```bash
-npm test
-```
-
-## Build and lint
-
-```bash
-npm run build
-npm run lint
-npm run format
-```
-
-## Publishing
-
-This template uses [Changesets](https://github.com/changesets/changesets) for version management and publishing.
-
-1. Make your changes and create a changeset:
-
-   ```bash
-   npx changeset
-   ```
-
-   Select the bump type (patch/minor/major) and describe the change.
-
-2. Commit the changeset file along with your code changes.
-
-3. When merged to `main`, the Changesets GitHub Action will open a "Version Package" PR that bumps the version and updates the changelog.
-
-4. Merging the version PR automatically publishes to npm.
-
-Ensure `NPM_TOKEN` is set in the repository secrets (or as a GitHub org-level secret).
-
-## Component Plugins (UI Components)
-
-In addition to transformer/filter/emitter plugins, you can create **component plugins** that provide
-UI elements for Quartz layouts. See `src/components/ExampleComponent.tsx` for a reference.
-
-### Component Pattern
-
-```tsx
-import type { QuartzComponent, QuartzComponentConstructor } from "@quartz-community/types";
-import style from "./styles/example.scss";
-import script from "./scripts/example.inline.ts";
-
-export default ((opts?: MyComponentOptions) => {
-  const Component: QuartzComponent = (props) => {
-    return <div class="my-component">...</div>;
-  };
-
-  Component.css = style;
-  Component.afterDOMLoaded = script;
-
-  return Component;
-}) satisfies QuartzComponentConstructor;
-```
-
-### Receiving YAML Options in Component-Only Plugins
-
-Processing plugins (transformers, filters, emitters, page types) receive options automatically
-through their factory function. **Component-only plugins** (those with `"category": ["component"]`)
-are loaded via side-effect import and need an extra step to receive YAML options.
-
-Export an `init` function from your plugin's entry point. Quartz's config-loader will call it with
-the merged options from `package.json` `defaultOptions` and the user's `quartz.config.yaml`:
-
-```ts
-// src/index.ts
-export function init(options?: Record<string, unknown>): void {
-  // Use the options to configure your plugin
-  const myOption = (options?.myOption as boolean) ?? false;
-  // e.g. register a view, set global state, etc.
-}
-```
-
-Then declare default values in your `package.json` manifest:
-
-```json
-{
-  "quartz": {
-    "category": ["component"],
-    "defaultOptions": {
-      "myOption": false
-    }
-  }
-}
-```
-
-Users configure options in `quartz.config.yaml`:
+To customize both values:
 
 ```yaml
 plugins:
-  - source: github:your-username/my-component-plugin
+  - source: github:apolo49/random-featured-article
     enabled: true
+    order: 60
     options:
-      myOption: true
+      divId: featured-article
+      frontmatterSummaryKey: summary
 ```
 
-Quartz merges `defaultOptions` with the user's `options` (user values take precedence) and passes
-the result to `init()`. If no `init` export exists, the plugin is loaded via side-effect import as
-before — no breaking change for existing plugins.
+## Options
 
-### Client-Side Scripts
+| Option                  | Default                   | Description                                         |
+| ----------------------- | ------------------------- | --------------------------------------------------- |
+| `divId`                 | `random-featured-article` | ID of the div that receives the featured article.   |
+| `frontmatterSummaryKey` | `summary`                 | Frontmatter key containing the article summary.     |
 
-Component scripts run in the browser and must handle Quartz's SPA navigation. Key patterns:
+## Frontmatter
 
-1. **Use `@ts-nocheck`** - Client scripts run in a different context than build-time code
-2. **Listen to `nav` event** - Fires after each page navigation (including initial load)
-3. **Listen to `prenav` event** - Fires before navigation, use for saving state
-4. **Use `window.addCleanup()`** - Register cleanup functions for event listeners
-5. **Use `fetchData` global** - Access page metadata via the `fetchData` promise (handles base path correctly)
+Articles need a title (or a slug-derived title) and a non-empty string summary:
 
-See `src/components/scripts/example.inline.ts` for a complete example with all patterns.
+```md
+---
+title: Alpha Article
+summary: A short summary of what the article covers.
+---
 
-### Common Helper Functions
-
-These utilities are commonly needed in component plugins:
-
-```js
-function removeAllChildren(element) {
-  while (element.firstChild) element.removeChild(element.firstChild);
-}
-
-function simplifySlug(slug) {
-  return slug.endsWith("/index") ? slug.slice(0, -6) : slug;
-}
-
-function getCurrentSlug() {
-  let slug = window.location.pathname;
-  if (slug.startsWith("/")) slug = slug.slice(1);
-  if (slug.endsWith("/")) slug = slug.slice(0, -1);
-  return slug || "index";
-}
+Article body...
 ```
 
-### State Persistence
+The summary is rendered as plain text. Whitespace is normalized, and markup in the summary is
+escaped rather than interpreted as HTML.
 
-Use `localStorage` for persistent state (survives browser close) and `sessionStorage` for
-temporary state (like scroll positions):
+## Behavior
 
-```js
-localStorage.setItem("myPlugin-state", JSON.stringify(state));
-sessionStorage.setItem("myPlugin-scrollTop", element.scrollTop.toString());
+- On each build, the plugin picks one article with a summary for each page containing the div.
+  The index page therefore shows one featured article until the next build.
+- The current page is never featured as its own featured article.
+- Tag pages, folder index pages, and the 404 page are excluded.
+- Pages without a string summary (missing, empty, or non-string) are not candidates.
+- If there is no candidate, the div is replaced with a short fallback message.
+
+## Requirements
+
+Quartz 5.2 or newer. The plugin uses Quartz's `renderTransforms` hook, which runs at render time
+when all pages and their frontmatter are available. Quartz 5.1 and older do not call that hook,
+so the div will not be filled there.
+
+## Development
+
+```bash
+bun install
+bun run check
+bun run build
 ```
 
-## Migration Guide (from Quartz v4)
+`bun run check` runs typechecking, linting, formatting, and tests. The build outputs the
+plugin to `dist/` and regenerates type declarations.
 
-When migrating a v4 component to a standalone plugin:
+## How it works
 
-1. **Replace Quartz imports** with `@quartz-community/types`
-2. **Copy utility functions** (path helpers, DOM utils) into your plugin
-3. **Use `@ts-nocheck`** for inline scripts that can't be type-checked
-4. **Use the `fetchData` global** to access `contentIndex.json` with the correct base path
-5. **Test with both local and production builds**
-
-## License
-
-MIT
+`RandomFeaturedArticle` is a Quartz transformer. On every page render it inspects the page's
+HAST tree, finds the first element whose ID matches `divId`, and replaces it with a rendered
+article element. Candidates come from Quartz's `allFiles` at render time, including each
+page's frontmatter. The plugin injects its styles through Quartz's inline CSS resource hook.

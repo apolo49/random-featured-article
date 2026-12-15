@@ -1781,6 +1781,11 @@ var RandomFeaturedArticle = (userOptions) => {
   const { divId, frontmatterSummaryKey } = options;
   return {
     name: "RandomFeaturedArticle",
+    // Keep the plugin valid for Quartz loaders that validate transformers by
+    // these classic hooks. The actual injection happens in renderTransforms
+    // (Quartz 5.2+), which runs after the content tree is complete.
+    markdownPlugins: () => [],
+    htmlPlugins: () => [],
     renderTransforms: () => ({
       after: [
         (root, slug, componentData) => {
