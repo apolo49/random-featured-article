@@ -3,6 +3,7 @@ import type { QuartzPluginData } from "@quartz-community/types";
 import type { Element, Root } from "hast";
 import { RandomFeaturedArticle } from "../src/transformer";
 import { getFeaturedArticleCandidates, pickRandom } from "../src/featured-article";
+import { getDateKey, pickDailyArticle } from "../src/date";
 import { componentData, file, fullSlug, textContent } from "./helpers";
 
 const div = (id: string): Element => ({
@@ -27,7 +28,7 @@ const rootWithDiv = (id: string): Root => ({
 });
 
 const runTransform = (
-  options: { divId: string; frontmatterSummaryKey: string },
+  options: { divId: string; frontmatterSummaryKey: string; timeZone?: string },
   root: Root,
   slug: string,
   allFiles: QuartzPluginData[],
@@ -108,6 +109,37 @@ describe("RandomFeaturedArticle", () => {
     // Next London date: 2026-07-02 00:30 BST.
     vi.setSystemTime(new Date("2026-07-01T23:30:00Z"));
     expect(run()).not.toBe(first);
+  });
+
+  it("uses the configured timeZone when choosing the day", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-30T23:30:00Z"));
+
+    const files = [
+      file("notes/alpha", { title: "Alpha", summary: "First summary" }),
+      file("notes/beta", { title: "Beta", summary: "Second summary" }),
+      file("notes/gamma", { title: "Gamma", summary: "Third summary" }),
+    ];
+    const candidates = getFeaturedArticleCandidates(files, "summary", "index");
+    const londonPick = pickDailyArticle(candidates, getDateKey("Europe/London"));
+    const utcPick = pickDailyArticle(candidates, getDateKey("UTC"));
+    expect(londonPick?.title).not.toBe(utcPick?.title);
+
+    const root = rootWithDiv("random-featured-article");
+    runTransform(
+      {
+        divId: "random-featured-article",
+        frontmatterSummaryKey: "summary",
+        timeZone: "UTC",
+      },
+      root,
+      "index",
+      files,
+    );
+
+    const rendered = textContent(root.children[1] as Element);
+    expect(rendered).toContain(utcPick?.title);
+    expect(rendered).not.toContain(londonPick?.title);
   });
 
   it("uses a custom div id and summary frontmatter key", () => {
